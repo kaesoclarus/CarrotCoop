@@ -26,10 +26,15 @@ internal static class Pings
     private const float MaxDistance = 300f;
     private const double Cooldown = 0.5;
 
+    private const float Opacity = 0.35f;     // see-through, so it doesn't hide what you're pointing at
+    private const double FadeTime = 2.5;     // fades out over its last seconds
+
     private sealed class Marker
     {
         public GameObject Root, Tag;
         public double Until;
+        public readonly List<(Material Mat, Color Color)> Parts = new();
+        public float LastAlpha = -1;
     }
 
     private static readonly Dictionary<uint, Marker> Markers = new();
@@ -81,6 +86,7 @@ internal static class Pings
         {
             if (Peer.Now > m.Until || m.Root == null || m.Root.WasCollected || !m.Root) { (done ??= new()).Add(session); continue; }
             if (m.Tag != null && !m.Tag.WasCollected && m.Tag) NameTag.Face(m.Tag);
+            Fade(m);
         }
         if (done != null) foreach (var s in done) Clear(s);
     }
@@ -126,17 +132,91 @@ internal static class Pings
         var root = new GameObject($"CarrotCoop Ping {session:X8}");
         Object.DontDestroyOnLoad(root);
         root.transform.position = pos;
-        // A thin tall beam you can spot from far away, and a ball where it touches the ground.
-        Ghost.Tint(Ghost.Part(PrimitiveType.Cylinder, root.transform, new Vector3(0, 10f, 0), new Vector3(0.12f, 10f, 0.12f)), color);
-        Ghost.Tint(Ghost.Part(PrimitiveType.Sphere, root.transform, new Vector3(0, 0.3f, 0), new Vector3(0.6f, 0.6f, 0.6f)), color);
-        GameObject tag = null;
+        var marker = new Marker { Root = root, Until = Peer.Now + Duration };
+        // A slim, see-through beam you can still spot from a distance, and a small ball where it touches the ground.
+        AddPart(marker, PrimitiveType.Cylinder, new Vector3(0, 3f, 0), new Vector3(0.06f, 3f, 0.06f), color);
+        AddPart(marker, PrimitiveType.Sphere, new Vector3(0, 0.2f, 0), new Vector3(0.35f, 0.35f, 0.35f), color);
         try
         {
-            tag = NameTag.Attach(root.transform, name);
-            if (tag != null) tag.transform.localPosition = new Vector3(0, 2.5f, 0);
+            marker.Tag = NameTag.Attach(root.transform, name);
+            if (marker.Tag != null)
+            {
+                marker.Tag.transform.localPosition = new Vector3(0, 1.6f, 0);
+                marker.Tag.transform.localScale = Vector3.one * 0.8f;
+            }
         }
         catch { /* the marker works without its label */ }
-        Markers[session] = new Marker { Root = root, Tag = tag, Until = Peer.Now + Duration };
+        Markers[session] = marker;
+        Fade(marker);
+    }
+
+    private static void AddPart(Marker m, PrimitiveType type, Vector3 pos, Vector3 scale, Color color)
+    {
+        var go = Ghost.Part(type, m.Root.transform, pos, scale);
+        Ghost.Tint(go, color);
+        try
+        {
+            var r = go.GetComponent<Renderer>();
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            r.receiveShadows = false;
+            var mat = r.material;
+            MakeSeeThrough(mat);
+            m.Parts.Add((mat, color));
+        }
+        catch (Exception e) { Plugin.Logger.LogWarning($"Ping marker: couldn't make it see-through ({e.Message})."); }
+    }
+
+    /// <summary>Switch a URP Lit material to transparent (alpha blended, no depth writes). Each step is tried on its
+    /// own: some Unity calls that take names aren't usable through the interop on this Unity version, so the log says
+    /// which step failed and the others still apply.</summary>
+    private static void MakeSeeThrough(Material mat)
+    {
+        Try("surface", () => mat.SetFloat(Shader.PropertyToID("_Surface"), 1f));
+        Try("blend", () => mat.SetFloat(Shader.PropertyToID("_Blend"), 0f));
+        Try("src-blend", () => mat.SetFloat(Shader.PropertyToID("_SrcBlend"), (float)UnityEngine.Rendering.BlendMode.SrcAlpha));
+        Try("dst-blend", () => mat.SetFloat(Shader.PropertyToID("_DstBlend"), (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha));
+        Try("src-blend-alpha", () => mat.SetFloat(Shader.PropertyToID("_SrcBlendAlpha"), (float)UnityEngine.Rendering.BlendMode.One));
+        Try("dst-blend-alpha", () => mat.SetFloat(Shader.PropertyToID("_DstBlendAlpha"), (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha));
+        Try("zwrite", () => mat.SetFloat(Shader.PropertyToID("_ZWrite"), 0f));
+        Try("render-queue", () => mat.renderQueue = 3000);
+        Try("render-type-tag", () => mat.SetOverrideTag("RenderType", "Transparent"));
+        // The transparent shader variant: by name, else through the keyword list.
+        if (!Try("keyword", () => mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT")))
+            Try("keyword-list", () =>
+            {
+                var kw = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStringArray(1);
+                kw[0] = "_SURFACE_TYPE_TRANSPARENT";
+                mat.shaderKeywords = kw;
+            });
+    }
+
+    private static readonly HashSet<string> FailedSteps = new();
+
+    private static bool Try(string step, Action a)
+    {
+        try { a(); return true; }
+        catch (Exception e)
+        {
+            if (FailedSteps.Add(step)) Plugin.Logger.LogWarning($"Ping marker: see-through step '{step}' failed: {e.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>Set the marker's opacity: steady, then fading out over its last seconds.</summary>
+    private static void Fade(Marker m)
+    {
+        float k = (float)Math.Clamp((m.Until - Peer.Now) / FadeTime, 0, 1);
+        float a = Opacity * k;
+        if (Math.Abs(a - m.LastAlpha) < 0.005f) return;
+        m.LastAlpha = a;
+        foreach (var (mat, c) in m.Parts)
+        {
+            if (mat == null || mat.WasCollected) continue;
+            var col = new Color(c.r, c.g, c.b, a);
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", col);
+            if (mat.HasProperty("_Color")) mat.SetColor("_Color", col);
+        }
+        if (m.Tag != null && !m.Tag.WasCollected && m.Tag) NameTag.SetAlpha(m.Tag, Math.Min(1f, 0.4f + k * 0.6f) * 0.85f);
     }
 
     private static void Clear(uint session)

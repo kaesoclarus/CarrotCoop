@@ -195,6 +195,12 @@ internal static class NameTag
         return go;
     }
 
+    public static void SetAlpha(GameObject tag, float alpha)
+    {
+        var t = tag.GetComponent<TextMeshPro>();
+        if (t != null) t.alpha = alpha;
+    }
+
     public static void SetName(GameObject tag, string name)
     {
         var t = tag.GetComponent<TextMeshPro>();
