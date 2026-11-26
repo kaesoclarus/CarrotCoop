@@ -1,0 +1,29 @@
+CarrotCoop: co-op for Quadrillion Carrots (up to 4 players)
+============================================================
+
+INSTALL (once, and again whenever you get a newer CarrotCoop zip)
+  1. Close the game.
+  2. Double-click "Install CarrotCoop".
+     The first time it takes a few minutes. Updates take a few seconds.
+     If Windows asks whether to run it, choose "More info" > "Run anyway".
+
+PLAY TOGETHER
+  You all need to be Steam friends with the host and have CarrotCoop installed.
+  - Host: start the game and load your world.
+  - Friends: in your Steam friends list, right-click the host > "Join Game".
+    (Or start the game, load any world, and press F7 when it says someone is hosting.)
+  Your own save is kept safe: it's put back the next time you start the game.
+
+IN GAME
+  Middle mouse click   drops a marker where you're looking, for everyone
+  F8   shows who's connected, ping, and the team wallet
+  F7   joins a friend who is hosting (when the green message shows)
+
+SOMETHING WRONG?
+  Double-click "Collect logs". It puts a zip on your desktop: send that to
+  whoever gave you CarrotCoop.
+
+REMOVE IT
+  Double-click "Uninstall CarrotCoop".
+
+More detail: files\README.md

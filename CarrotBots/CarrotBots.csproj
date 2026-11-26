@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Fake teammates for testing CarrotCoop on one PC: 1-3 bots join your game over UDP. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RollForward>Major</RollForward>
+    <BepInExDir>D:\SteamLibrary\steamapps\common\Quadrillion Carrots Demo\BepInEx</BepInExDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\CarrotCoop\Net.cs" Link="Net.cs" />
+    <Compile Include="..\CarrotCoop\Reliable.cs" Link="Reliable.cs" />
+    <Compile Include="..\CarrotCoop\Wallet.cs" Link="Wallet.cs" />
+    <Reference Include="$(BepInExDir)\core\BepInEx.Core.dll" />
+  </ItemGroup>
+</Project>

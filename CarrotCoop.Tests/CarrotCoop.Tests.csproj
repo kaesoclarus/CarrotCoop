@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Runs the mod's network code outside the game: Host/Join over loopback, message encoding. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RollForward>Major</RollForward>
+    <BepInExDir>D:\SteamLibrary\steamapps\common\Quadrillion Carrots Demo\BepInEx</BepInExDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\CarrotCoop\Net.cs" Link="Net.cs" />
+    <Compile Include="..\CarrotCoop\Reliable.cs" Link="Reliable.cs" />
+    <Compile Include="..\CarrotCoop\Wallet.cs" Link="Wallet.cs" />
+    <Reference Include="$(BepInExDir)\core\BepInEx.Core.dll" />
+  </ItemGroup>
+</Project>

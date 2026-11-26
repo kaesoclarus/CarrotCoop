@@ -1,0 +1,319 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace CarrotCoop;
+
+/// <summary>All the other players' ghosts, one per player (session ID), each in its own colour.</summary>
+internal static class Ghosts
+{
+    public static readonly Vector3 EchoOffset = new(3f, 0f, 0f); // echo mode: stand your own ghost beside you
+    private const double ForgetAfter = 60;                       // no updates this long: remove the ghost
+
+    private static readonly Dictionary<uint, Ghost> All = new();
+    private static int _nextColor;
+    private static readonly Color[] Palette =
+    {
+        new(1f, 0.55f, 0.1f),   // orange
+        new(0.15f, 0.7f, 1f),   // blue
+        new(0.7f, 0.35f, 1f),   // purple
+        new(1f, 0.9f, 0.2f),    // yellow
+        new(1f, 0.4f, 0.65f),   // pink
+        new(0.35f, 0.9f, 0.35f),// green
+        new(0.95f, 0.95f, 0.95f),// white
+        new(0.9f, 0.2f, 0.2f),  // red
+    };
+
+    public static bool Enabled = true;
+    public static int Count => All.Count;
+
+    public static void Add(PlayerState s)
+    {
+        if (!Enabled) return;
+        bool echo = Plugin.Net.Mode == NetMode.Echo;
+        if (s.Session == Plugin.Reliable.Session && !echo) return;
+        if (!All.TryGetValue(s.Session, out var g))
+        {
+            g = new Ghost(s.Session, Palette[_nextColor++ % Palette.Length], echo ? EchoOffset : Vector3.zero);
+            All[s.Session] = g;
+        }
+        g.Add(s);
+    }
+
+    public static void Update()
+    {
+        if (!Enabled) return;
+        List<uint> stale = null;
+        foreach (var (session, g) in All)
+        {
+            g.Update();
+            if (g.IdleFor > ForgetAfter) (stale ??= new()).Add(session);
+        }
+        if (stale != null) foreach (var s in stale) Remove(s);
+    }
+
+    /// <summary>A player's colour (their ghost's), or gold for players without a ghost yet (and ourselves).</summary>
+    public static Color ColorOf(uint session) => All.TryGetValue(session, out var g) ? g.Color : new Color(1f, 0.85f, 0.3f);
+
+    public static void Remove(uint session)
+    {
+        if (All.Remove(session, out var g)) g.Destroy();
+    }
+}
+
+/// <summary>
+/// Another player's body: a buffer of received states, interpolated slightly in the past
+/// so movement looks smooth even though updates arrive only ~20 times a second.
+/// </summary>
+internal sealed class Ghost
+{
+    private const double InterpDelay = 0.1;    // render this far behind the newest update
+    private const double MaxExtrapolate = 0.25; // keep moving on velocity this long after updates stop
+    private const double Timeout = 3.0;         // hide after this long without updates
+
+    private readonly List<PlayerState> _buffer = new();
+    private double _clockOffset;               // our clock minus sender's clock (plus latency)
+    private bool _haveOffset;
+    private uint _lastSeq;
+    private double _lastRecv = -999;
+
+    private GameObject _root, _head;
+    private readonly uint _session;
+    private readonly Color _color;
+    public Color Color => _color;
+    private readonly Vector3 _offset;           // echo mode stands the ghost beside you
+
+    public Ghost(uint session, Color color, Vector3 offset)
+    {
+        _session = session;
+        _color = color;
+        _offset = offset;
+    }
+
+    public double IdleFor => Peer.Now - _lastRecv;
+
+    private string Name => Plugin.Net.Mode == NetMode.Echo ? "You (echo)" : Connection.NameOf(_session);
+
+    public void Destroy()
+    {
+        if (Alive(_root)) Object.Destroy(_root);
+        _root = null;
+    }
+
+    /// <summary>Forget everything received so far (the other game restarted: its sequence numbers start over).</summary>
+    public void Reset()
+    {
+        _buffer.Clear();
+        _haveOffset = false;
+        _lastSeq = 0;
+        _lastRecv = -999;
+    }
+
+    public void Add(PlayerState s)
+    {
+        if (_buffer.Count > 0 && s.Seq <= _lastSeq) return; // duplicate or out of order
+        _lastSeq = s.Seq;
+        _lastRecv = s.RecvTime;
+
+        // Track the smallest observed delay; let it creep up slowly in case clocks drift.
+        double d = s.RecvTime - s.SentTime;
+        if (!_haveOffset || d < _clockOffset) { _clockOffset = d; _haveOffset = true; }
+        else _clockOffset += (d - _clockOffset) * 0.01;
+
+        _buffer.Add(s);
+        if (_buffer.Count > 32) _buffer.RemoveAt(0);
+    }
+
+    public void Update()
+    {
+        double now = Peer.Now;
+        bool active = _buffer.Count > 0 && now - _lastRecv < Timeout;
+
+        if (!active)
+        {
+            if (Alive(_root)) _root.SetActive(false);
+            return;
+        }
+        if (!Alive(_root)) Build();
+        if (!_root.activeSelf) _root.SetActive(true);
+
+        // Target time in the sender's clock.
+        double t = now - _clockOffset - InterpDelay;
+
+        PlayerState a = _buffer[0], b = a;
+        int i = 0;
+        while (i < _buffer.Count - 1 && _buffer[i + 1].SentTime <= t) i++;
+        a = _buffer[i];
+        b = i + 1 < _buffer.Count ? _buffer[i + 1] : a;
+
+        Vector3 pos;
+        float yaw, pitch;
+        if (b.Seq != a.Seq && b.SentTime > a.SentTime)
+        {
+            float k = Mathf.Clamp01((float)((t - a.SentTime) / (b.SentTime - a.SentTime)));
+            pos = Vector3.Lerp(P(a), P(b), k);
+            yaw = Mathf.LerpAngle(a.Yaw, b.Yaw, k);
+            pitch = Mathf.Lerp(a.Pitch, b.Pitch, k);
+        }
+        else
+        {
+            // Past the newest update: carry on along its velocity for a short while.
+            float dt = (float)System.Math.Clamp(t - a.SentTime, 0, MaxExtrapolate);
+            pos = P(a) + new Vector3(a.Vx, a.Vy, a.Vz) * dt;
+            yaw = a.Yaw;
+            pitch = a.Pitch;
+        }
+
+        _root.transform.SetPositionAndRotation(pos + _offset, Quaternion.Euler(0, yaw, 0));
+        _head.transform.localRotation = Quaternion.Euler(pitch, 0, 0);
+        UpdateTag();
+    }
+
+    private static Vector3 P(in PlayerState s) => new(s.Px, s.Py, s.Pz);
+
+    private static bool Alive(Object o) => o != null && !o.WasCollected && o.GetInstanceID() != 0 && o;
+
+    private void Build()
+    {
+        _root = new GameObject($"CarrotCoop Ghost {_session:X8}");
+        Object.DontDestroyOnLoad(_root);
+
+        // Body: a 1.8 m capsule standing on the position (which is at the player's feet).
+        var body = Part(PrimitiveType.Capsule, _root.transform, new Vector3(0, 0.9f, 0), new Vector3(0.6f, 0.9f, 0.6f));
+        Tint(body, _color);
+
+        // Head pivot at eye height (the game's camera pivot is 1.7 m up); pitches with the look.
+        _head = new GameObject("Head");
+        _head.transform.SetParent(_root.transform, false);
+        _head.transform.localPosition = new Vector3(0, 1.7f, 0);
+        var nose = Part(PrimitiveType.Cube, _head.transform, new Vector3(0, 0, 0.35f), new Vector3(0.15f, 0.15f, 0.4f));
+        Tint(nose, new Color(0.2f, 0.8f, 0.2f));
+
+        Plugin.Logger.LogInfo("Ghost created.");
+        _tag = null;
+        _tagTried = false;
+    }
+
+    // ---- Name tag (best effort: the ghost works without it) ----
+    private GameObject _tag;
+    private bool _tagTried, _tagFailed;
+    private double _nextTagRefresh;
+
+    private void UpdateTag()
+    {
+        if (_tagFailed || !Hud.Enabled) return;
+        try
+        {
+            string name = Name;
+            if (!Alive(_tag))
+            {
+                if (_tagTried && Peer.Now < _nextTagRefresh) return;
+                _tagTried = true;
+                _nextTagRefresh = Peer.Now + 5; // retry later if the font isn't loaded yet
+                _tag = NameTag.Attach(_root.transform, name);
+                if (_tag == null) return;
+                Plugin.Logger.LogInfo($"Name tag created ({name}).");
+            }
+            NameTag.Face(_tag);
+            if (Peer.Now >= _nextTagRefresh)
+            {
+                _nextTagRefresh = Peer.Now + 2;
+                NameTag.SetName(_tag, name);
+            }
+        }
+        catch (System.Exception e)
+        {
+            _tagFailed = true;
+            Plugin.Logger.LogWarning($"Name tag disabled: {e.Message}");
+        }
+    }
+
+    internal static GameObject Part(PrimitiveType type, Transform parent, Vector3 localPos, Vector3 scale)
+    {
+        var go = GameObject.CreatePrimitive(type);
+        // No collider: the ghost must not block the local player or the game's physics.
+        var col = go.GetComponent<Collider>();
+        if (col != null) Object.Destroy(col);
+        go.transform.SetParent(parent, false);
+        go.transform.localPosition = localPos;
+        go.transform.localScale = scale;
+        return go;
+    }
+
+    // The game uses URP, so the built-in default material that CreatePrimitive assigns renders
+    // magenta ("missing shader"). Use a URP shader if the build includes one, otherwise copy a
+    // material from something already in the scene.
+    private static Material _baseMaterial;
+    private static bool _searched;
+
+    private static Material BaseMaterial()
+    {
+        if (_searched) return _baseMaterial;
+        _searched = true;
+
+        // Step-by-step logging: a native crash here gives no exception, so the last line in the
+        // log (InstantFlushing is on) tells us which call it was.
+        var log = Plugin.Logger;
+        if (Plugin.GhostMaterialMode == "Off") { log.LogInfo("Ghost material: Off in config, leaving default."); return null; }
+
+        foreach (var name in new[] { "Universal Render Pipeline/Lit", "Universal Render Pipeline/Simple Lit",
+                                     "Universal Render Pipeline/Unlit" })
+        {
+            log.LogInfo($"mat: Shader.Find('{name}')");
+            var sh = Shader.Find(name);
+            if (sh == null) continue;
+            log.LogInfo("mat: found, new Material");
+            _baseMaterial = new Material(sh);
+            log.LogInfo($"Ghost material: shader '{name}'.");
+            return _baseMaterial;
+        }
+
+        if (Plugin.GhostMaterialMode == "ShaderOnly") { log.LogWarning("No URP shader found; ghost stays magenta."); return null; }
+
+        try
+        {
+            Material fallback = null;
+            log.LogInfo("mat: searching scene renderers");
+            var found = Object.FindObjectsByType(Il2CppInterop.Runtime.Il2CppType.Of<MeshRenderer>(), FindObjectsSortMode.None);
+            log.LogInfo($"mat: {found.Length} renderers");
+            foreach (var o in found)
+            {
+                var r = o.TryCast<MeshRenderer>();
+                if (r == null) continue;
+                var m = r.sharedMaterial;
+                if (m == null || m.shader == null) continue;
+                var sn = m.shader.name;
+                if (sn.Contains("Universal Render Pipeline/Lit") || sn.Contains("Simple Lit"))
+                {
+                    fallback = m;
+                    break;
+                }
+                if (fallback == null && !sn.StartsWith("Hidden/")) fallback = m;
+            }
+            if (fallback != null)
+            {
+                _baseMaterial = new Material(fallback);
+                _baseMaterial.SetTexture("_BaseMap", null);
+                _baseMaterial.SetTexture("_MainTex", null);
+                Plugin.Logger.LogInfo($"Ghost material: copied from scene material '{fallback.name}' (shader '{fallback.shader.name}').");
+            }
+        }
+        catch (System.Exception e) { Plugin.Logger.LogWarning($"Could not search scene materials: {e.Message}"); }
+
+        if (_baseMaterial == null) Plugin.Logger.LogWarning("No usable material found; ghost will stay magenta.");
+        return _baseMaterial;
+    }
+
+    internal static void Tint(GameObject go, Color c)
+    {
+        try
+        {
+            var r = go.GetComponent<Renderer>();
+            var baseMat = BaseMaterial();
+            var mat = baseMat != null ? new Material(baseMat) : r.material;
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", c);
+            if (mat.HasProperty("_Color")) mat.SetColor("_Color", c);
+            r.sharedMaterial = mat;
+        }
+        catch (System.Exception e) { Plugin.Logger.LogWarning($"Could not tint ghost: {e.Message}"); }
+    }
+}

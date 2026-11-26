@@ -1,0 +1,16 @@
+# Build output
+bin/
+obj/
+# Packaged zip and setup work folders
+dist/
+work/
+files/
+# Third-party binaries (downloaded / built; shipped only inside the release zip)
+tools/
+*.exe
+*.dll
+*.pdb
+# Logs and local junk
+*.log
+install-log.txt
+*.tmp

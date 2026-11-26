@@ -1,0 +1,473 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using Il2CppInterop.Runtime;
+using QuadrillionCarrots;
+using QuadrillionCarrots.Upgrades;
+using UnityEngine;
+
+namespace CarrotCoop;
+
+/// <summary>
+/// Shared team progress: wallet (coins), keys, mandragoras and upgrade levels.
+///
+/// The host's game holds the real team wallet. Joiners send their own changes to the host as deltas ("+12 coins",
+/// "-300 coins"); the host applies them and sends every joiner the wallet back (StatSync), together with which of
+/// that joiner's messages it has applied. A joiner then shows the host's wallet plus its own changes the host
+/// hasn't seen yet, so nothing is counted twice or lost, however many players earn and spend at once.
+///
+/// The wallet never goes below zero: if two players spend the same coins at the same moment (each game allowed the
+/// purchase), the host records the shortfall as team debt and pays it off from the next earnings.
+///
+/// Everything is polled once per frame instead of hooked, which keeps us out of the game's native call paths.
+/// </summary>
+internal static class Economy
+{
+    private enum Stat : byte { Coins = 0, Keys = 1, Mandragoras = 2 }
+    private const int StatCount = 3;
+
+    private const double BaselineSeconds = 3.0;  // ignore changes right after (re)loading: that's the save loading
+    private const double StatSendInterval = 0.25;
+    private const double SyncMinInterval = 0.2;   // host: wallet broadcasts at most this often...
+    private const double SyncMaxInterval = 5.0;   // ...and at least this often
+    private const double UpgradePollInterval = 0.5;
+    private const double UpgradeScanRetry = 5.0;
+    private const double HelloInterval = 5.0;
+
+    private static Inventory _inv;
+    private static IntPtr _invPtr;
+    private static double _baselineUntil;
+    private static readonly double[] Last = new double[StatCount];
+
+    // Joiner
+    private static readonly JoinerWallet Mine = new(StatCount);
+    private static double _nextStatSend;
+    private static byte[] _pendingSync;
+    private static bool _walletSynced;
+
+    // Host
+    private static readonly HostWallet Team = new(StatCount);
+    private static readonly List<(byte[] Payload, Link From)> PendingDeltas = new(); // received before our inventory existed
+    private static bool _dirty;
+    private static double _nextSync, _nextFullSync, _nextDebtNotice;
+
+    private static readonly Dictionary<string, Upgrade> Upgrades = new();
+    private static readonly Dictionary<string, int> LastLevel = new();
+    private static readonly Dictionary<string, int> PendingLevels = new();
+    private static double _nextUpgradeScan, _nextUpgradePoll;
+
+    private static bool _gotSnapshot;
+    private static uint _helloNonce = (uint)new System.Random().Next(1, int.MaxValue);
+    private static double _nextHello;
+    private static byte[] _pendingSnapshot;
+
+    private static bool Echo => Plugin.Net.Mode == NetMode.Echo;
+
+    public static string StatusLine()
+    {
+        if (_inv == null) return "Team wallet: not loaded yet";
+        string coins = $"{Read(Stat.Coins):0.##} coins, {Read(Stat.Keys):0} keys, {Read(Stat.Mandragoras):0} mandragoras";
+        if (IsHost) return $"Team wallet: {coins}" + (Team.Debt[0] > 0 ? $", debt {Team.Debt[0]:0.##}" : "");
+        if (IsJoiner) return $"Team wallet: {coins}" + (!_walletSynced ? " (waiting for the host)" : Mine.Sent.Count > 0 ? $" ({Mine.Sent.Count} change(s) on the way)" : "");
+        return $"Wallet: {coins}";
+    }
+    private static bool IsHost => Plugin.Net.Mode == NetMode.Host;
+    private static bool IsJoiner => Plugin.Net.Mode == NetMode.Join;
+    private static ReliableChannel Channel => Plugin.Reliable;
+
+    /// <summary>Joiner: ask the host for the full shared state again (host restarted, or a long disconnect).</summary>
+    public static void RequestResync()
+    {
+        if (!IsJoiner) return;
+        _gotSnapshot = false;
+        _walletSynced = false;
+        _nextHello = 0;
+        _helloNonce++;
+        Mine.Clear();
+        Plugin.Logger.LogInfo("Economy: asking the host for a full resync.");
+    }
+
+    public static void Register(ReliableChannel ch)
+    {
+        ch.On(MsgType.StatDelta, OnStatDelta);
+        ch.On(MsgType.UpgradeLevel, OnUpgradeLevel);
+        ch.On(MsgType.Hello, _ => OnHello());
+        ch.On(MsgType.Snapshot, OnSnapshot);
+        ch.On(MsgType.StatSync, OnStatSync);
+    }
+
+    /// <summary>
+    /// True the first time a given Hello request (nonce) arrives to this feature (the joiner repeats Hello until it gets
+    /// the snapshot, but the big harvest/unlock snapshots should only go out once per joiner launch).
+    /// Call <see cref="MarkServed"/> after actually sending.
+    /// </summary>
+    public static bool IsNewJoiner(byte[] hello, HashSet<uint> served) =>
+        hello.Length < 4 || !served.Contains(BitConverter.ToUInt32(hello, 0));
+
+    public static void MarkServed(byte[] hello, HashSet<uint> served)
+    {
+        if (hello.Length >= 4) served.Add(BitConverter.ToUInt32(hello, 0));
+    }
+
+    /// <summary>When the current world finished loading (+ settle time). Other features wait for this too.</summary>
+    public static double ReadyAt => _inv == null ? double.MaxValue : _baselineUntil;
+
+    /// <summary>
+    /// Run a game action on behalf of another player without it costing us anything: whatever coins/keys/mandragoras
+    /// it charges are put back (the buyer already paid, and that arrives through the team wallet).
+    /// </summary>
+    public static void WithoutCharges(Action action)
+    {
+        if (_inv == null) { action(); return; }
+        var before = new double[StatCount];
+        for (int i = 0; i < StatCount; i++) before[i] = Read((Stat)i);
+        try { action(); }
+        finally
+        {
+            for (int i = 0; i < StatCount; i++)
+            {
+                double now = Read((Stat)i);
+                if (Math.Abs(now - before[i]) > 1e-4)
+                {
+                    SetRaw((Stat)i, before[i]); // net effect zero: baseline stays as it was
+                    Log($"Refunded {(Stat)i} {before[i] - now:0.##} charged while applying another player's action");
+                }
+            }
+        }
+    }
+
+    // ---- Stats ---------------------------------------------------------------------------------
+
+    private static double Read(Stat s) => s switch
+    {
+        Stat.Coins => _inv.Coins.Value,
+        Stat.Keys => _inv.Keys.Value,
+        Stat.Mandragoras => _inv.Mandragoras.Value,
+        _ => 0,
+    };
+
+    private static void SetRaw(Stat s, double v)
+    {
+        switch (s)
+        {
+            case Stat.Coins: _inv.Coins.Value = (float)v; break;
+            case Stat.Keys: _inv.Keys.Value = (int)Math.Round(v); break;
+            case Stat.Mandragoras: _inv.Mandragoras.Value = (int)Math.Round(v); break;
+        }
+    }
+
+    /// <summary>Set a value on behalf of the network, shifting our baseline by exactly the change we made, so a local
+    /// change made this same frame (not yet polled) still gets noticed.</summary>
+    private static void SetFromNetwork(Stat s, double v)
+    {
+        double old = Read(s);
+        SetRaw(s, v);
+        Last[(int)s] += Read(s) - old;
+    }
+
+    private static bool AcquireInventory(PlayerCharacter player)
+    {
+        if (_inv != null && !_inv.WasCollected && _inv.Pointer == _invPtr && _inv) return true;
+        var inv = player.GetComponent<Inventory>() ?? player.GetComponentInParent<Inventory>() ?? player.GetComponentInChildren<Inventory>();
+        if (inv == null) return false;
+
+        _inv = inv;
+        _invPtr = inv.Pointer;
+        _baselineUntil = Peer.Now + BaselineSeconds;
+        Mine.Clear();
+        _gotSnapshot = false;
+        _walletSynced = false;
+        Plugin.Logger.LogInfo($"Economy: found Inventory on '{inv.gameObject.name}' (coins={inv.Coins.Value}).");
+        return true;
+    }
+
+    // ---- Per frame -----------------------------------------------------------------------------
+
+    public static void Tick(PlayerCharacter player)
+    {
+        if (!AcquireInventory(player)) return;
+        double now = Peer.Now;
+
+        if (now < _baselineUntil)
+        {
+            for (int i = 0; i < StatCount; i++) Last[i] = Read((Stat)i);
+            return;
+        }
+
+        // Things that arrived before we were ready.
+        if (PendingDeltas.Count > 0 && IsHost)
+        {
+            foreach (var (p, from) in PendingDeltas) ApplyJoinerDelta(p, from);
+            PendingDeltas.Clear();
+        }
+        if (_pendingSnapshot != null) { var snap = _pendingSnapshot; _pendingSnapshot = null; OnSnapshot(snap); }
+
+        // Joiner: ask the host for the shared state until we get it.
+        if (IsJoiner && !_gotSnapshot && now >= _nextHello)
+        {
+            _nextHello = now + HelloInterval;
+            // The nonce lets the host send the big harvest/unlock snapshots once per request, not once per repeat.
+            Channel.Send(MsgType.Hello, BitConverter.GetBytes(_helloNonce));
+        }
+
+        PollLocalChanges();
+        if (_pendingSync != null && IsJoiner) { var s = _pendingSync; _pendingSync = null; ApplySync(s); }
+
+        if (Echo) TickEcho(now);
+        else if (IsJoiner) TickJoiner(now);
+        else if (IsHost) TickHost(now);
+
+        TickUpgrades(now);
+    }
+
+    /// <summary>Notice what the game changed by itself (earning, buying) since last frame.</summary>
+    private static void PollLocalChanges()
+    {
+        for (int i = 0; i < StatCount; i++)
+        {
+            double cur = Read((Stat)i);
+            double d = cur - Last[i];
+            if (Math.Abs(d) <= 1e-4) continue;
+            if (IsHost)
+            {
+                // The host's wallet is the team wallet. Earnings pay off team debt first.
+                double show = Team.Local(i, cur, d);
+                if (show != cur) { SetRaw((Stat)i, show); cur = Read((Stat)i); }
+                _dirty = true;
+            }
+            else Mine.Local(i, d);
+            Last[i] = cur;
+        }
+    }
+
+    private static void TickEcho(double now)
+    {
+        if (now < _nextStatSend) return;
+        _nextStatSend = now + StatSendInterval;
+        if (!Mine.HasUnsent) return;
+        Log($"Economy (echo, not shared): {Describe(Mine.TakeUnsent())}");
+    }
+
+    // ---- Joiner --------------------------------------------------------------------------------
+
+    private static void TickJoiner(double now)
+    {
+        if (!_walletSynced) { Mine.TakeUnsent(); return; } // the host's wallet replaces ours anyway
+        if (now < _nextStatSend) return;
+        _nextStatSend = now + StatSendInterval;
+        if (!Mine.HasUnsent) return;
+
+        var d = Mine.TakeUnsent();
+        var b = new byte[StatCount * 8];
+        for (int i = 0; i < StatCount; i++) BitConverter.TryWriteBytes(b.AsSpan(i * 8), d[i]);
+        uint id = Channel.Send(MsgType.StatDelta, b);
+        Mine.MarkSent(id, d);
+        Log($"Economy: sent change {Describe(d)}");
+    }
+
+    private static void OnStatSync(byte[] p)
+    {
+        if (!IsJoiner || p.Length < StatCount * 8 + 4) return;
+        if (_inv == null || Peer.Now < _baselineUntil) { _pendingSync = p; return; }
+        PollLocalChanges(); // don't lose a change the game made this frame
+        ApplySync(p);
+    }
+
+    /// <summary>Joiner: wallet = host's wallet + our changes the host hasn't applied yet.</summary>
+    private static void ApplySync(byte[] p)
+    {
+        uint appliedUpTo = BitConverter.ToUInt32(p, StatCount * 8);
+        var host = new double[StatCount];
+        for (int i = 0; i < StatCount; i++) host[i] = BitConverter.ToDouble(p, i * 8);
+        var show = Mine.OnSync(host, appliedUpTo);
+        for (int i = 0; i < StatCount; i++) SetFromNetwork((Stat)i, show[i]);
+        if (!_walletSynced)
+        {
+            _walletSynced = true;
+            Plugin.Logger.LogInfo($"Economy: team wallet received (coins={Read(Stat.Coins):0.##}).");
+        }
+    }
+
+    // ---- Host ----------------------------------------------------------------------------------
+
+    private static void TickHost(double now)
+    {
+        if (Plugin.Net.Links.Count == 0) { _dirty = false; return; }
+        if (!(_dirty && now >= _nextSync) && now < _nextFullSync) return;
+        _dirty = false;
+        _nextSync = now + SyncMinInterval;
+        _nextFullSync = now + SyncMaxInterval;
+        foreach (var l in Plugin.Net.Links)
+            if (l.RemoteSession != 0) Channel.SendTo(l, MsgType.StatSync, EncodeSync(l));
+    }
+
+    private static byte[] EncodeSync(Link l)
+    {
+        var b = new byte[StatCount * 8 + 4];
+        for (int i = 0; i < StatCount; i++) BitConverter.TryWriteBytes(b.AsSpan(i * 8), Read((Stat)i));
+        // Which of this joiner's messages are included (it subtracts those from its own pending changes).
+        BitConverter.TryWriteBytes(b.AsSpan(StatCount * 8), l.LastDelivered);
+        return b;
+    }
+
+    private static void OnStatDelta(byte[] p)
+    {
+        if (!IsHost || p.Length < StatCount * 8) return;
+        if (_inv == null || Peer.Now < _baselineUntil) { PendingDeltas.Add((p, Channel.From)); return; }
+        ApplyJoinerDelta(p, Channel.From);
+    }
+
+    private static void ApplyJoinerDelta(byte[] p, Link from)
+    {
+        PollLocalChanges(); // keep the host's own same-frame changes separate
+        for (int i = 0; i < StatCount; i++)
+        {
+            double d = BitConverter.ToDouble(p, i * 8);
+            if (Math.Abs(d) <= 1e-9) continue;
+            double v = Team.Remote(i, Read((Stat)i), d, out var overspent);
+            if (overspent > 0) NoticeDebt((Stat)i, overspent);
+            SetFromNetwork((Stat)i, v);
+            Log($"Economy: {Connection.NameOf(from?.RemoteSession ?? 0)} {(Stat)i} {d:+0.##;-0.##} -> {Read((Stat)i):0.##}");
+        }
+        _dirty = true;
+    }
+
+    private static void NoticeDebt(Stat s, double amount)
+    {
+        Plugin.Logger.LogInfo($"Economy: {s} overspent by {amount:0.##} (purchases at the same moment); team debt now {Team.Debt[(int)s]:0.##}.");
+        if (Peer.Now < _nextDebtNotice) return;
+        _nextDebtNotice = Peer.Now + 10;
+        Hud.Show($"Two purchases at once overspent the team's {s.ToString().ToLowerInvariant()} by {amount:0.##}. " +
+                 "It's paid back from the next earnings.", warn: true);
+    }
+
+    private static string Describe(double[] d)
+    {
+        var sb = new StringBuilder();
+        for (int i = 0; i < StatCount; i++)
+            if (Math.Abs(d[i]) > 1e-4) sb.Append($"{(Stat)i} {d[i]:+0.##;-0.##} ");
+        return sb.ToString().TrimEnd();
+    }
+
+    // ---- Upgrades ------------------------------------------------------------------------------
+
+    private static void TickUpgrades(double now)
+    {
+        if (Upgrades.Count == 0 || now >= _nextUpgradeScan) ScanUpgrades(now);
+        if (Upgrades.Count == 0 || now < _nextUpgradePoll) return;
+        _nextUpgradePoll = now + UpgradePollInterval;
+
+        foreach (var (id, u) in Upgrades)
+        {
+            int lvl = u.CurrentLevel;
+            if (!LastLevel.TryGetValue(id, out var last)) { LastLevel[id] = lvl; continue; }
+            if (lvl == last) continue;
+            LastLevel[id] = lvl;
+            if (lvl < last) continue; // a reload, not a purchase
+            if (Echo) { Log($"Upgrade (echo, not shared): {id} -> level {lvl}"); continue; }
+            SendUpgradeLevel(id, lvl);
+            Log($"Upgrade bought: {id} -> level {lvl}");
+        }
+
+        if (PendingLevels.Count > 0)
+            foreach (var (id, lvl) in new List<KeyValuePair<string, int>>(PendingLevels))
+                if (ApplyUpgradeLevel(id, lvl)) PendingLevels.Remove(id);
+    }
+
+    private static void ScanUpgrades(double now)
+    {
+        // Keep scanning periodically: upgrades only get their Id once the game initializes them.
+        _nextUpgradeScan = now + (Upgrades.Count == 0 ? UpgradeScanRetry : 30);
+        Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppArrayBase<UnityEngine.Object> all;
+        try { all = Resources.FindObjectsOfTypeAll(Il2CppType.Of<Upgrade>()); }
+        catch (Exception e) { Plugin.Logger.LogWarning($"Upgrade scan failed: {e.Message}"); return; }
+
+        int added = 0;
+        foreach (var o in all)
+        {
+            var u = o.TryCast<Upgrade>();
+            var id = u?.Id;
+            if (string.IsNullOrEmpty(id) || Upgrades.ContainsKey(id)) continue;
+            Upgrades[id] = u;
+            LastLevel[id] = u.CurrentLevel; // baseline: whatever the save loaded
+            added++;
+        }
+        if (added > 0) Plugin.Logger.LogInfo($"Economy: tracking {Upgrades.Count} upgrades (+{added}).");
+    }
+
+    private static void SendUpgradeLevel(string id, int level)
+    {
+        var name = Encoding.UTF8.GetBytes(id);
+        var b = new byte[4 + name.Length];
+        BitConverter.TryWriteBytes(b.AsSpan(0), level);
+        name.CopyTo(b, 4);
+        Channel.Send(MsgType.UpgradeLevel, b);
+    }
+
+    private static void OnUpgradeLevel(byte[] p)
+    {
+        if (p.Length < 5 || Echo) return;
+        int level = BitConverter.ToInt32(p, 0);
+        var id = Encoding.UTF8.GetString(p, 4, p.Length - 4);
+        if (!ApplyUpgradeLevel(id, level))
+            PendingLevels[id] = Math.Max(level, PendingLevels.TryGetValue(id, out var l) ? l : 0);
+    }
+
+    /// <summary>Raise an upgrade to at least <paramref name="level"/>. False if it isn't loaded yet.</summary>
+    private static bool ApplyUpgradeLevel(string id, int level)
+    {
+        if (_inv == null || !Upgrades.TryGetValue(id, out var u)) return false;
+        int guard = 0;
+        while (u.CurrentLevel < level && guard++ < 50)
+        {
+            int before = u.CurrentLevel;
+            // The buyer already paid (through the team wallet); refund anything Unlock charges us.
+            WithoutCharges(() => u.Unlock());
+            if (u.CurrentLevel <= before) { Plugin.Logger.LogWarning($"Upgrade {id}: Unlock() didn't raise the level (at {before})."); break; }
+        }
+        LastLevel[id] = u.CurrentLevel;
+        Log($"Upgrade from another player: {id} -> level {u.CurrentLevel} (wanted {level})");
+        return true;
+    }
+
+    // ---- Join snapshot -------------------------------------------------------------------------
+
+    private static void OnHello()
+    {
+        if (!IsHost || _inv == null || Peer.Now < _baselineUntil) return; // joiner retries until we're ready
+        var to = Channel.From;
+        if (to == null) return;
+        using var ms = new MemoryStream();
+        using var w = new BinaryWriter(ms);
+        w.Write(Upgrades.Count);
+        foreach (var (id, u) in Upgrades) { w.Write(id); w.Write(u.CurrentLevel); }
+        Channel.SendTo(to, MsgType.Snapshot, ms.ToArray());
+        PollLocalChanges();
+        Channel.SendTo(to, MsgType.StatSync, EncodeSync(to)); // the wallet
+        Plugin.Logger.LogInfo($"Economy: sent snapshot to {Connection.NameOf(to.RemoteSession)} (coins={Read(Stat.Coins):0.##}, {Upgrades.Count} upgrades).");
+    }
+
+    private static void OnSnapshot(byte[] p)
+    {
+        if (!IsJoiner) return;
+        if (_inv == null || Peer.Now < _baselineUntil) { _pendingSnapshot = p; return; }
+
+        using var r = new BinaryReader(new MemoryStream(p));
+        int n = r.ReadInt32();
+        for (int i = 0; i < n; i++)
+        {
+            var id = r.ReadString();
+            int lvl = r.ReadInt32();
+            if (Upgrades.TryGetValue(id, out var u) && u.CurrentLevel > lvl)
+                Plugin.Logger.LogWarning($"Upgrade {id}: you have level {u.CurrentLevel}, host has {lvl}. Can't lower it; use a fresh save to join.");
+            else if (!ApplyUpgradeLevel(id, lvl)) PendingLevels[id] = lvl;
+        }
+        _gotSnapshot = true;
+        Plugin.Logger.LogInfo($"Economy: synced {n} upgrades from the host.");
+        Hud.Show("Synced with the host's world: shared wallet, upgrades and unlocks.");
+    }
+
+    private static int _logBudget = 80;
+    private static void Log(string s) { if (_logBudget-- > 0) Plugin.Logger.LogInfo(s); }
+}

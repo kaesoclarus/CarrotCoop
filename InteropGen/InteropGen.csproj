@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Runs BepInEx's bundled Il2CppInterop generator on dummy DLLs made by a newer Cpp2IL. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <RollForward>Major</RollForward>
+    <CoreDir>D:\SteamLibrary\steamapps\common\Quadrillion Carrots Demo\BepInEx\core</CoreDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="$(CoreDir)\Il2CppInterop.Generator.dll" />
+    <Reference Include="$(CoreDir)\Il2CppInterop.Common.dll" />
+    <Reference Include="$(CoreDir)\AsmResolver.dll" />
+    <Reference Include="$(CoreDir)\AsmResolver.DotNet.dll" />
+    <Reference Include="$(CoreDir)\AsmResolver.PE.dll" />
+    <Reference Include="$(CoreDir)\AsmResolver.PE.File.dll" />
+    <Reference Include="$(CoreDir)\Mono.Cecil.dll" />
+    <Reference Include="$(CoreDir)\Mono.Cecil.Rocks.dll" />
+    <Reference Include="$(CoreDir)\Iced.dll" />
+    <Reference Include="$(CoreDir)\Disarm.dll" />
+    <Reference Include="$(CoreDir)\Gee.External.Capstone.dll" />
+    <Reference Include="$(CoreDir)\StableNameDotNet.dll" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="$(CoreDir)\..\..\dotnet\Microsoft.Extensions.Logging.Abstractions.dll" />
+  </ItemGroup>
+
+</Project>

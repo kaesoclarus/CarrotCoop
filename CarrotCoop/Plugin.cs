@@ -1,0 +1,331 @@
+using System;
+using System.IO;
+using System.Linq;
+using BepInEx;
+using BepInEx.Configuration;
+using BepInEx.Logging;
+using BepInEx.Unity.IL2CPP;
+using HarmonyLib;
+using QuadrillionCarrots;
+using UnityEngine;
+
+namespace CarrotCoop;
+
+[BepInPlugin(Guid, "CarrotCoop", Version)]
+public class Plugin : BasePlugin
+{
+    public const string Guid = "local.carrotcoop";
+    internal static ManualLogSource Logger;
+    internal static Peer Net;
+    internal static ReliableChannel Reliable;
+    internal static bool EconomyEnabled;
+    internal static bool UnlocksEnabled;
+    internal static float SendRate;
+    internal static string GhostMaterialMode;
+    internal static bool HarvestEnabled;
+    internal static bool InvitesEnabled;
+    internal static bool ProtectJoinerSave;
+    internal static bool RobotsEnabled;
+    internal static bool PingsEnabled;
+
+    public override void Load()
+    {
+        Logger = Log;
+
+        var mode = Config.Bind("Network", "Mode", NetMode.Auto,
+            "Auto = host your own world; friends join you from their Steam friends list, and when a friend is " +
+            "hosting you can press the join key to join them (no other settings needed). " +
+            "Host / Join = fixed role (Join connects to HostAddress). " +
+            "Echo = single-PC test: your own position comes back as a ghost 3 m to your side. Off = do nothing.").Value;
+        var pingKey = Config.Bind("Network", "PingKey", "MiddleMouse",
+            "What drops a marker where you're looking, for everyone to see: MiddleMouse, MouseBack, MouseForward, " +
+            "or a keyboard key name (e.g. F6).").Value;
+        var statusKey = Config.Bind("Network", "StatusKey", "F8",
+            "Key that shows/hides the CarrotCoop status panel (players, ping, team wallet, sync counts).").Value;
+        var joinKey = Config.Bind("Network", "JoinKey", "F7",
+            "Auto mode: key that joins the Steam friend shown in the on-screen prompt (a Unity Input System key name).").Value;
+        var transport = Config.Bind("Network", "Transport", Transport.Steam,
+            "Steam = connect through Steam (no IP or port forwarding; HostAddress is the host's Steam name or " +
+            "SteamID64). Udp = direct connection (HostAddress is an IP; the host may need to forward Port). " +
+            "Echo mode always uses Udp.").Value;
+        var port = Config.Bind("Network", "Port", 27555, "UDP port the host listens on (Udp transport only).").Value;
+        var host = Config.Bind("Network", "HostAddress", "",
+            "Join mode only. Steam transport: the host's Steam name as shown in your friends list, or their " +
+            "SteamID64. Udp transport: the host's IP address.").Value;
+        var allowStrangers = Config.Bind("Network", "AllowStrangers", false,
+            "Steam host only: also let players who aren't on your Steam friends list join.").Value;
+        SendRate = Config.Bind("Network", "SendRate", 20f, "Position updates sent per second.").Value;
+        var maxPlayers = Math.Clamp(Config.Bind("Network", "MaxPlayers", 4,
+            "Most players in one game, the host included (2-8). Only the host's setting matters.").Value, 2, 8);
+        var playerName = Config.Bind("Network", "PlayerName", "",
+            "Your name as the other players see it. Empty = your Steam name.").Value;
+        GhostMaterialMode = Config.Bind("Ghost", "Material", "Auto",
+            "Auto = try URP shaders, then copy a material from the scene. ShaderOnly = skip the scene search. " +
+            "Off = leave the default (magenta) material.").Value;
+
+        // Before anything else (and even when the mod is off): put the player's own save back if they joined
+        // someone last time, and keep a rolling backup.
+        ProtectJoinerSave = Config.Bind("Sync", "ProtectJoinerSave", true,
+            "When you join someone, keep your own world save safe: it's set aside and restored the next time the " +
+            "game starts, so the host's progress never ends up in your own save.").Value;
+        try
+        {
+            var restored = SaveGuard.Startup(UnityEngine.Application.persistentDataPath);
+            if (restored != null) Hud.Show(restored, seconds: 12);
+        }
+        catch (Exception e) { Logger.LogWarning($"Save backup/restore failed: {e.Message}"); }
+
+        if (mode == NetMode.Off) { Logger.LogInfo("CarrotCoop is off (set Mode in the config)."); return; }
+
+        // Does the game still have everything we use? (Matters after game updates, e.g. demo -> full game.)
+        var compat = Compat.Scan(typeof(Plugin).Assembly, IsGameAssembly);
+        foreach (var (feature, problems) in compat.Problems)
+            foreach (var p in problems.Take(10))
+                Logger.LogError($"Compatibility ({feature}): {p}");
+        if (compat.Problems.Count == 0)
+            Logger.LogInfo($"Compatibility check passed ({compat.Checked} game references).");
+        if (!compat.Ok(Compat.Core))
+        {
+            Logger.LogError("CarrotCoop can't run on this version of the game (see the Compatibility lines above). " +
+                            "If the game updated, run Install.ps1 again; if that doesn't help, the mod needs updating.");
+            return;
+        }
+        Hud.Enabled = compat.Ok(Compat.HudFeature);
+        if (Hud.Enabled)
+        {
+            try { StatusPanel.SetKey(statusKey); }
+            catch (Exception e) { Logger.LogWarning($"Status panel key: {e.Message}"); }
+        }
+        if (compat.Problems.Count > 0)
+            Hud.Show("CarrotCoop: some features are off because the game changed (details in the log).", warn: true, seconds: 20);
+        if (mode == NetMode.Auto && compat.Ok(Compat.Invites))
+        {
+            try { InvitesEnabled = Invites.SetJoinKey(joinKey); }
+            catch (Exception e) { Logger.LogWarning($"Join prompt disabled: {e.Message}"); }
+        }
+
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            try
+            {
+                var warning = Compat.CheckInteropStamp(Paths.GameRootPath, Path.Combine(Paths.BepInExRootPath, "interop"));
+                if (warning != null) Hud.Show(warning, warn: true, seconds: 20);
+            }
+            catch (Exception e) { Logger.LogWarning($"Couldn't check the game version: {e.Message}"); }
+        });
+
+        try
+        {
+            Net = mode == NetMode.Auto || (transport == Transport.Steam && mode != NetMode.Echo)
+                ? new SteamPeer(mode, host, allowStrangers)
+                : new UdpPeer(mode, port, host);
+        }
+        catch (Exception e) { Logger.LogError($"Could not start networking: {e.Message}"); return; }
+
+        Net.MaxPlayers = maxPlayers;
+        Reliable = new ReliableChannel(Net)
+        {
+            OnGiveUp = (type, id) => Logger.LogWarning($"Message #{id} ({type}) was never acknowledged; giving up."),
+        };
+
+        Connection.Register(Net, Reliable, playerName);
+        if (!compat.Ok(Compat.Ghost))
+        {
+            Ghosts.Enabled = false;
+            Logger.LogWarning("Player ghosts disabled (game changed).");
+        }
+
+        // Il2CppInterop's ClassInjector doesn't work on Unity 6000.5 yet, so instead of an injected
+        // MonoBehaviour we run every frame from the game's own PlayerCharacter.Update.
+        var harmony = new Harmony(Guid);
+        try { harmony.PatchAll(typeof(PlayerUpdatePatch)); }
+        catch (Exception e) { Logger.LogError($"CarrotCoop can't hook the player update (game changed?): {e.Message}"); return; }
+
+        if (Config.Bind("Sync", "Harvest", true, "Sync planted carrots that either player removes.").Value)
+        {
+            if (!compat.Ok(Compat.Harvest)) Logger.LogWarning("Harvest sync disabled (game changed).");
+            else
+            {
+                try
+                {
+                    harmony.PatchAll(typeof(HarvestPatches));
+                    Reliable.On(MsgType.Harvest, HarvestSync.OnHarvestMessage);
+                    Reliable.On(MsgType.HarvestSnapshot, HarvestSync.OnSnapshotMessage);
+                    Reliable.On(MsgType.Hello, HarvestSync.OnHello);
+                    HarvestEnabled = true;
+                }
+                catch (Exception e) { Logger.LogError($"Harvest sync disabled, couldn't hook the game: {e.Message}"); }
+            }
+        }
+        if (Config.Bind("Sync", "Economy", true, "Share coins, keys, mandragoras and upgrade levels (team wallet).").Value)
+        {
+            if (!compat.Ok(Compat.Economy)) Logger.LogWarning("Economy sync disabled (game changed).");
+            else
+            {
+                Economy.Register(Reliable);
+                EconomyEnabled = true;
+            }
+        }
+        if (EconomyEnabled && Config.Bind("Sync", "Unlocks", true,
+                "Share world unlocks: purchases, gates, zones, fields, teleports, tools, robots, sell points, chests, " +
+                "great gates, hatches, key pillars, carrot vision. Needs Economy on (it refunds double charges).").Value)
+        {
+            if (!compat.Ok(Compat.Unlocks)) Logger.LogWarning("Unlock sync disabled (game changed).");
+            else
+            {
+                Unlocks.Register(Reliable);
+                UnlocksEnabled = true;
+            }
+        }
+        if (Config.Bind("Sync", "Robots", true,
+                "Only the host's game runs robots; other players see them follow the host's (otherwise every game's " +
+                "copy of a robot would pluck and sell, multiplying the team's income).").Value)
+        {
+            if (compat.Ok(Compat.RobotsFeature)) RobotsEnabled = true;
+            else Logger.LogWarning("Robot sync disabled (game changed).");
+        }
+        if (compat.Ok(Compat.PingsFeature) && Hud.Enabled && Ghosts.Enabled)
+        {
+            try { Pings.SetKey(pingKey); Pings.Register(Reliable); PingsEnabled = true; }
+            catch (Exception e) { Logger.LogWarning($"Ping markers disabled: {e.Message}"); }
+        }
+        Logger.LogInfo($"CarrotCoop {Version} ready: {Net.Status}; harvest sync {(HarvestEnabled ? "on" : "off")}, " +
+                       $"economy sync {(EconomyEnabled ? "on" : "off")}, unlock sync {(UnlocksEnabled ? "on" : "off")}");
+    }
+
+    internal const string Version = "0.9.0";
+
+    /// <summary>The game's code and Unity's (the interop assemblies), as opposed to .NET, BepInEx and Harmony.</summary>
+    internal static bool IsGameAssembly(System.Reflection.Assembly a)
+    {
+        var n = a.GetName().Name ?? "";
+        return n == "Assembly-CSharp" || n == "ECM2" || n.StartsWith("Unity") || n.StartsWith("TryMyGames") ||
+               (n.StartsWith("Il2Cpp") && !n.StartsWith("Il2CppInterop"));
+    }
+}
+
+// Two hooks: Update (per frame, smoothest) and OnAfterSimulationUpdate (per physics tick, known to
+// fire on this Unity version). Whichever runs first in a frame does the work; the other skips.
+[HarmonyPatch]
+internal static class PlayerUpdatePatch
+{
+    private static double _nextSend;
+    private static uint _seq;
+    private static int _lastFrame = -1;
+    private static readonly System.Collections.Generic.HashSet<string> _announced = new();
+    private static bool _failed;
+    private static bool _harvestFailed;
+    private static bool _economyFailed;
+    private static bool _unlocksFailed;
+    private static int _netErrors;
+    private static bool _invitesFailed;
+    private static bool _saveProtected;
+    private static bool _robotsFailed;
+    private static bool _statusFailed;
+    private static bool _pingsFailed;
+
+    [HarmonyPostfix, HarmonyPatch(typeof(PlayerCharacter), "Update")]
+    private static void AfterUpdate(PlayerCharacter __instance) => Tick(__instance, "Update");
+
+    [HarmonyPostfix, HarmonyPatch(typeof(PlayerCharacter), "OnAfterSimulationUpdate")]
+    private static void AfterSim(PlayerCharacter __instance) => Tick(__instance, "OnAfterSimulationUpdate");
+
+    private static void Tick(PlayerCharacter __instance, string source)
+    {
+        if (_failed) return;
+        try
+        {
+            if (_announced.Add(source))
+                Plugin.Logger.LogInfo($"{source} hook fired on {__instance.gameObject.name}.");
+
+            int frame = Time.frameCount;
+            if (frame == _lastFrame) return;
+            _lastFrame = frame;
+
+            // Set our own save aside before anything from a host is applied.
+            if (Plugin.ProtectJoinerSave && Plugin.Net.Mode == NetMode.Join && !_saveProtected)
+            {
+                _saveProtected = true;
+                try { SaveGuard.BeforeJoining(); }
+                catch (Exception e) { Plugin.Logger.LogError($"Couldn't set your save aside before joining: {e.Message}"); }
+            }
+
+            try { Plugin.Net.Tick(); }
+            catch (Exception e) { if (_netErrors++ < 3) Plugin.Logger.LogError($"Network error: {e}"); }
+
+            double now = Peer.Now;
+            if (now >= _nextSend)
+            {
+                _nextSend = now + 1.0 / Plugin.SendRate;
+                var p = __instance.GetPosition();
+                var v = __instance.GetVelocity();
+                Plugin.Net.Send(new PlayerState
+                {
+                    Seq = ++_seq, SentTime = now, Session = Plugin.Reliable.Session,
+                    Px = p.x, Py = p.y, Pz = p.z,
+                    Vx = v.x, Vy = v.y, Vz = v.z,
+                    Yaw = __instance._yaw, Pitch = __instance._pitch,
+                });
+            }
+
+            while (Plugin.Net.Incoming.TryDequeue(out var s)) Ghosts.Add(s);
+            Ghosts.Update();
+
+            try { Connection.Tick(); }
+            catch (Exception e) { Plugin.Logger.LogError($"Connection monitor error: {e}"); }
+
+            // Reliable messages are dispatched to the harvest/economy handlers from here.
+            try { Plugin.Reliable.Tick(); }
+            catch (Exception e) { Plugin.Logger.LogError($"Reliable channel error: {e}"); }
+
+            if (Plugin.HarvestEnabled && !_harvestFailed)
+            {
+                try { HarvestSync.Tick(); }
+                catch (Exception e) { _harvestFailed = true; Plugin.Logger.LogError($"Harvest sync stopped: {e}"); Hud.Show("CarrotCoop: carrot sync stopped after an error (see log).", warn: true, seconds: 15); }
+            }
+
+            if (Plugin.EconomyEnabled && !_economyFailed)
+            {
+                try { Economy.Tick(__instance); }
+                catch (Exception e) { _economyFailed = true; Plugin.Logger.LogError($"Economy sync stopped: {e}"); Hud.Show("CarrotCoop: wallet/upgrade sync stopped after an error (see log).", warn: true, seconds: 15); }
+            }
+
+            if (Plugin.UnlocksEnabled && !_unlocksFailed)
+            {
+                try { Unlocks.Tick(__instance); }
+                catch (Exception e) { _unlocksFailed = true; Plugin.Logger.LogError($"Unlock sync stopped: {e}"); Hud.Show("CarrotCoop: unlock sync stopped after an error (see log).", warn: true, seconds: 15); }
+            }
+
+            if (Plugin.RobotsEnabled && !_robotsFailed)
+            {
+                try { Robots.Tick(); }
+                catch (Exception e) { _robotsFailed = true; Plugin.Logger.LogError($"Robot sync stopped: {e}"); Hud.Show("CarrotCoop: robot sync stopped after an error (see log).", warn: true, seconds: 15); }
+            }
+
+            if (Plugin.InvitesEnabled && !_invitesFailed)
+            {
+                try { Invites.Tick(); }
+                catch (Exception e) { _invitesFailed = true; Hud.SetPrompt(null); Plugin.Logger.LogError($"Join prompt stopped: {e}"); }
+            }
+
+            Hud.Tick();
+            if (Plugin.PingsEnabled && !_pingsFailed)
+            {
+                try { Pings.Tick(); }
+                catch (Exception e) { _pingsFailed = true; Plugin.Logger.LogError($"Ping markers stopped: {e}"); }
+            }
+
+            if (Hud.Enabled && !_statusFailed)
+            {
+                try { StatusPanel.Tick(); }
+                catch (Exception e) { _statusFailed = true; Plugin.Logger.LogError($"Status panel stopped: {e}"); }
+            }
+        }
+        catch (Exception e)
+        {
+            // Don't spam the log every frame; stop and report once.
+            _failed = true;
+            Plugin.Logger.LogError($"CarrotCoop stopped after an error: {e}");
+        }
+    }
+}
