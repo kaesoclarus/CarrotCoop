@@ -14,3 +14,5 @@ tools/
 *.log
 install-log.txt
 *.tmp
+# Screenshots for the Nexus page (game imagery, not committed)
+nexus-media/

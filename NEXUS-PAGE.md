@@ -1,7 +1,7 @@
 # Nexus Mods page (copy into the upload form)
 
 **Name:** CarrotCoop - Co-op Multiplayer
-**Version:** 0.9.0
+**Version:** 0.9.3
 **Category:** Gameplay (or Multiplayer, if the game page has one)
 **Summary (short description, ~250 chars):**
 Play Quadrillion Carrots together: up to 4 players over Steam. Friends join from your Steam friends list. Shared
@@ -13,7 +13,7 @@ their own copy of the game.
 **Permissions (suggested):** source is MIT on GitHub; allow others to use/modify with credit. Bundled BepInEx and
 tools keep their own licences (see THIRD-PARTY-NOTICES.md).
 
-**File to upload:** `dist/CarrotCoop.zip` (main file). Mark it as the main file, version 0.9.0.
+**File to upload:** `dist/CarrotCoop.zip` (main file). Mark it as the main file, version 0.9.3.
 
 ---
 
