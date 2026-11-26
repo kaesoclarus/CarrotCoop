@@ -22,7 +22,7 @@ start from: their own save is put back automatically next time they start the ga
 ## 3. Seeing each other
 
 - [ ] Each sees the other as a coloured capsule with their Steam name above it, moving smoothly where they walk.
-- [ ] Each middle-clicks somewhere: the other sees a beam there with their name, and a "pinged a spot" message.
+- [ ] Each middle-clicks somewhere: the other sees a small diamond over that spot with their name and the distance.
 
 ## 4. Carrots
 

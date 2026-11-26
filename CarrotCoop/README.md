@@ -15,7 +15,7 @@ their own copy of the game.
 | World unlocks | Purchases, gates, zones, fields, teleports, tools, robots, sell points, chests, great gates, elevator hatches, key pillars, carrot vision |
 | Used-up things | Pulled props, defeated explosive carrots and caught mandragoras are gone for everyone |
 | Robots | Only the host's game runs robots; everyone else sees them follow the host's (wheels and digging animated), so they don't earn several times over |
-| Ping marker | Middle-click to drop a beam where you're looking; everyone sees it, with your name and how far away it is |
+| Ping marker | Middle-click to mark where you're looking: a small diamond on everyone's screen with your name and the distance, shooter-style |
 | Joining | A joiner gets the host's wallet, upgrades, unlocks and harvested carrots |
 
 **Not shared yet:** carrot boxes, and where mandragoras and explosive carrots run around (each game moves its own). Loose (dug-up) carrots

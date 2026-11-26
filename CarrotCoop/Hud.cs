@@ -100,6 +100,9 @@ internal static class HudView
     private static TMP_FontAsset _font;
     private static double _nextTry;
 
+    /// <summary>The HUD canvas (null until it's built), for other on-screen elements like ping markers.</summary>
+    public static Transform Root => Ready ? _root.transform : null;
+
     public static bool Ready => _root != null && !_root.WasCollected && _root && _text != null && !_text.WasCollected;
 
     public static bool Build()

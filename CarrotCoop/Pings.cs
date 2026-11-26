@@ -1,40 +1,43 @@
 using System;
 using System.Collections.Generic;
+using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.UI;
 using Object = UnityEngine.Object;
 
 namespace CarrotCoop;
 
 /// <summary>
-/// "Look here": click the middle mouse button (or the configured key) to drop a marker where you're looking. Everyone sees a tall beam in your
-/// colour with your name on it for a few seconds, plus a message saying how far away it is.
+/// "Look here", shooter-style: click the middle mouse button (or the configured key) and a small diamond in your colour
+/// appears on everyone's screen over that spot, with your name and the distance under it. It's drawn on the screen (so
+/// it shows through walls and terrain), sticks to the screen edge when the spot is behind you, and fades after a few
+/// seconds. Nothing is placed in the world.
 /// </summary>
 internal static class Pings
 {
     internal static Key PingKey = Key.None;
     private enum MouseButtonChoice { None, Middle, Back, Forward }
     private static MouseButtonChoice _mouseButton = MouseButtonChoice.Middle;
-    internal static string BindingName => _mouseButton switch
-    {
-        MouseButtonChoice.Middle => "middle mouse",
-        MouseButtonChoice.Back => "mouse back button",
-        MouseButtonChoice.Forward => "mouse forward button",
-        _ => PingKey.ToString(),
-    };
-    private const double Duration = 8;
+
+    private const double Duration = 6;
+    private const double FadeTime = 1.5;    // fades out over its last seconds
+    private const double PopTime = 0.25;    // quick "pop" when it appears
     private const float MaxDistance = 300f;
     private const double Cooldown = 0.5;
-
-    private const float Opacity = 0.35f;     // see-through, so it doesn't hide what you're pointing at
-    private const double FadeTime = 2.5;     // fades out over its last seconds
+    private const float IconSize = 14f;     // px at 1080p
+    private const float EdgeMargin = 40f;   // px kept from the screen edge when off screen
 
     private sealed class Marker
     {
-        public GameObject Root, Tag;
-        public double Until;
-        public readonly List<(Material Mat, Color Color)> Parts = new();
-        public float LastAlpha = -1;
+        public Vector3 World;
+        public string Name;                 // null for our own ping (distance only)
+        public Color Color;
+        public double Born, Until;
+        public GameObject Root;
+        public RectTransform Rect;
+        public Image Icon;
+        public TextMeshProUGUI Label;
     }
 
     private static readonly Dictionary<uint, Marker> Markers = new();
@@ -80,13 +83,14 @@ internal static class Pings
     {
         if (Pressed() && Peer.Now >= _nextAllowed) PingHere();
 
-        // Expire old markers; keep name tags facing the camera.
         List<uint> done = null;
+        var cam = Camera.main;
         foreach (var (session, m) in Markers)
         {
-            if (Peer.Now > m.Until || m.Root == null || m.Root.WasCollected || !m.Root) { (done ??= new()).Add(session); continue; }
-            if (m.Tag != null && !m.Tag.WasCollected && m.Tag) NameTag.Face(m.Tag);
-            Fade(m);
+            if (Peer.Now > m.Until) { (done ??= new()).Add(session); continue; }
+            if (m.Root == null && !Build(m)) continue;
+            if (m.Root == null || m.Root.WasCollected || !m.Root) { (done ??= new()).Add(session); continue; }
+            Place(m, cam);
         }
         if (done != null) foreach (var s in done) Clear(s);
     }
@@ -102,7 +106,7 @@ internal static class Pings
             ? hit.point : origin + t.forward * 40f;
 
         uint me = Plugin.Reliable.Session;
-        Show(me, point, "You");
+        Show(me, point, null);
         if (Plugin.Net.Mode == NetMode.Echo) return;
         var b = new byte[16];
         BitConverter.TryWriteBytes(b.AsSpan(0), me);
@@ -118,105 +122,90 @@ internal static class Pings
         uint session = BitConverter.ToUInt32(p, 0);
         if (session == Plugin.Reliable.Session) return;
         var pos = new Vector3(BitConverter.ToSingle(p, 4), BitConverter.ToSingle(p, 8), BitConverter.ToSingle(p, 12));
-        string name = Connection.NameOf(session);
-        Show(session, pos, name);
-        var cam = Camera.main;
-        string where = cam != null ? $" ({Vector3.Distance(cam.transform.position, pos):0} m away)" : "";
-        Hud.Show($"{name} pinged a spot{where}.");
+        Show(session, pos, Connection.NameOf(session));
     }
 
     private static void Show(uint session, Vector3 pos, string name)
     {
         Clear(session);
-        var color = Ghosts.ColorOf(session);
-        var root = new GameObject($"CarrotCoop Ping {session:X8}");
-        Object.DontDestroyOnLoad(root);
-        root.transform.position = pos;
-        var marker = new Marker { Root = root, Until = Peer.Now + Duration };
-        // A slim, see-through beam you can still spot from a distance, and a small ball where it touches the ground.
-        AddPart(marker, PrimitiveType.Cylinder, new Vector3(0, 3f, 0), new Vector3(0.06f, 3f, 0.06f), color);
-        AddPart(marker, PrimitiveType.Sphere, new Vector3(0, 0.2f, 0), new Vector3(0.35f, 0.35f, 0.35f), color);
-        try
+        Markers[session] = new Marker
         {
-            marker.Tag = NameTag.Attach(root.transform, name);
-            if (marker.Tag != null)
-            {
-                marker.Tag.transform.localPosition = new Vector3(0, 1.6f, 0);
-                marker.Tag.transform.localScale = Vector3.one * 0.8f;
-            }
-        }
-        catch { /* the marker works without its label */ }
-        Markers[session] = marker;
-        Fade(marker);
+            World = pos, Name = name, Born = Peer.Now, Until = Peer.Now + Duration,
+            Color = name == null ? new Color(1f, 0.85f, 0.3f) : Ghosts.ColorOf(session),
+        };
     }
 
-    private static void AddPart(Marker m, PrimitiveType type, Vector3 pos, Vector3 scale, Color color)
+    // ---- Drawing (on the HUD canvas) -------------------------------------------------------------
+
+    private static bool Build(Marker m)
     {
-        var go = Ghost.Part(type, m.Root.transform, pos, scale);
-        Ghost.Tint(go, color);
-        try
-        {
-            var r = go.GetComponent<Renderer>();
-            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            r.receiveShadows = false;
-            var mat = r.material;
-            MakeSeeThrough(mat);
-            m.Parts.Add((mat, color));
-        }
-        catch (Exception e) { Plugin.Logger.LogWarning($"Ping marker: couldn't make it see-through ({e.Message})."); }
+        var parent = HudView.Root;
+        var font = Hud.GameFont();
+        if (parent == null || font == null) return false;
+
+        m.Root = new GameObject("CarrotCoop Ping");
+        m.Root.transform.SetParent(parent, false);
+        m.Rect = m.Root.AddComponent<RectTransform>();
+        m.Rect.sizeDelta = new Vector2(IconSize, IconSize);
+
+        // The diamond: a small square turned 45 degrees, with a thin dark outline so it reads on any background.
+        var icon = new GameObject("Icon");
+        icon.transform.SetParent(m.Root.transform, false);
+        m.Icon = icon.AddComponent<Image>();
+        m.Icon.raycastTarget = false;
+        var irt = m.Icon.rectTransform;
+        irt.sizeDelta = new Vector2(IconSize, IconSize);
+        irt.localRotation = Quaternion.Euler(0, 0, 45);
+        var outline = icon.AddComponent<Outline>();
+        outline.effectColor = new Color(0, 0, 0, 0.6f);
+        outline.effectDistance = new Vector2(1.5f, -1.5f);
+
+        // Name and distance under it.
+        var label = new GameObject("Label");
+        label.transform.SetParent(m.Root.transform, false);
+        m.Label = label.AddComponent<TextMeshProUGUI>();
+        m.Label.font = font;
+        m.Label.fontSize = 16;
+        m.Label.alignment = TextAlignmentOptions.Top;
+        m.Label.raycastTarget = false;
+        m.Label.richText = false;
+        var lrt = m.Label.rectTransform;
+        lrt.sizeDelta = new Vector2(240, 24);
+        lrt.anchoredPosition = new Vector2(0, -IconSize - 6);
+        return true;
     }
 
-    /// <summary>Switch a URP Lit material to transparent (alpha blended, no depth writes). Each step is tried on its
-    /// own: some Unity calls that take names aren't usable through the interop on this Unity version, so the log says
-    /// which step failed and the others still apply.</summary>
-    private static void MakeSeeThrough(Material mat)
+    private static void Place(Marker m, Camera cam)
     {
-        Try("surface", () => mat.SetFloat(Shader.PropertyToID("_Surface"), 1f));
-        Try("blend", () => mat.SetFloat(Shader.PropertyToID("_Blend"), 0f));
-        Try("src-blend", () => mat.SetFloat(Shader.PropertyToID("_SrcBlend"), (float)UnityEngine.Rendering.BlendMode.SrcAlpha));
-        Try("dst-blend", () => mat.SetFloat(Shader.PropertyToID("_DstBlend"), (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha));
-        Try("src-blend-alpha", () => mat.SetFloat(Shader.PropertyToID("_SrcBlendAlpha"), (float)UnityEngine.Rendering.BlendMode.One));
-        Try("dst-blend-alpha", () => mat.SetFloat(Shader.PropertyToID("_DstBlendAlpha"), (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha));
-        Try("zwrite", () => mat.SetFloat(Shader.PropertyToID("_ZWrite"), 0f));
-        Try("render-queue", () => mat.renderQueue = 3000);
-        Try("render-type-tag", () => mat.SetOverrideTag("RenderType", "Transparent"));
-        // The transparent shader variant: by name, else through the keyword list.
-        if (!Try("keyword", () => mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT")))
-            Try("keyword-list", () =>
-            {
-                var kw = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStringArray(1);
-                kw[0] = "_SURFACE_TYPE_TRANSPARENT";
-                mat.shaderKeywords = kw;
-            });
-    }
+        if (cam == null) return;
+        double age = Peer.Now - m.Born;
+        float alpha = (float)Math.Clamp((m.Until - Peer.Now) / FadeTime, 0, 1) * 0.9f;
+        float pop = age < PopTime ? 1f + 0.6f * (1f - (float)(age / PopTime)) : 1f;
 
-    private static readonly HashSet<string> FailedSteps = new();
-
-    private static bool Try(string step, Action a)
-    {
-        try { a(); return true; }
-        catch (Exception e)
+        var sp = cam.WorldToScreenPoint(m.World);
+        bool behind = sp.z < 0;
+        float w = Screen.width, h = Screen.height;
+        bool onScreen = !behind && sp.x >= EdgeMargin && sp.x <= w - EdgeMargin && sp.y >= EdgeMargin && sp.y <= h - EdgeMargin;
+        if (!onScreen)
         {
-            if (FailedSteps.Add(step)) Plugin.Logger.LogWarning($"Ping marker: see-through step '{step}' failed: {e.Message}");
-            return false;
+            // Off screen or behind: slide to the screen edge in the right direction.
+            var c = new Vector2(w / 2, h / 2);
+            var d = new Vector2(sp.x, sp.y) - c;
+            if (behind) d = -d;
+            if (d.sqrMagnitude < 1e-3f) d = Vector2.down;
+            float sx = (w / 2 - EdgeMargin) / Mathf.Max(Mathf.Abs(d.x), 1e-3f);
+            float sy = (h / 2 - EdgeMargin) / Mathf.Max(Mathf.Abs(d.y), 1e-3f);
+            var e = c + d * Mathf.Min(sx, sy);
+            sp = new Vector3(e.x, e.y, 0);
         }
-    }
+        m.Rect.position = new Vector3(sp.x, sp.y, 0);
+        m.Rect.localScale = Vector3.one * pop;
 
-    /// <summary>Set the marker's opacity: steady, then fading out over its last seconds.</summary>
-    private static void Fade(Marker m)
-    {
-        float k = (float)Math.Clamp((m.Until - Peer.Now) / FadeTime, 0, 1);
-        float a = Opacity * k;
-        if (Math.Abs(a - m.LastAlpha) < 0.005f) return;
-        m.LastAlpha = a;
-        foreach (var (mat, c) in m.Parts)
-        {
-            if (mat == null || mat.WasCollected) continue;
-            var col = new Color(c.r, c.g, c.b, a);
-            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", col);
-            if (mat.HasProperty("_Color")) mat.SetColor("_Color", col);
-        }
-        if (m.Tag != null && !m.Tag.WasCollected && m.Tag) NameTag.SetAlpha(m.Tag, Math.Min(1f, 0.4f + k * 0.6f) * 0.85f);
+        m.Icon.color = new Color(m.Color.r, m.Color.g, m.Color.b, alpha);
+        int dist = Mathf.RoundToInt(Vector3.Distance(cam.transform.position, m.World));
+        string text = m.Name == null ? $"{dist} m" : $"{m.Name} · {dist} m";
+        if (m.Label.text != text) m.Label.text = text;
+        m.Label.color = new Color(1f, 1f, 1f, onScreen ? alpha : 0f); // edge markers show the diamond only
     }
 
     private static void Clear(uint session)
