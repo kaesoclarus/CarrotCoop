@@ -44,7 +44,14 @@ dictionary, ids from the save). Save: `PullablePropSave { Health, Harvested }`.
 **Plan:** share "removed" (killed or exploded): others call `Restore` with `Removed = true`. Each game still runs its
 own chase/explosion behaviour, which is fine for a short-lived enemy.
 
-## 4. Mandragora creatures: removal easy, movement hard
+## 3 + 4 (movement too): DONE in 0.10.0 (built and unit-tested; not yet tried in game)
+
+Answer to the open question above: mandragoras get a random id in every game (`runtime/<guid>`), so matching removals by
+save id or scene position never worked properly. Now the joiner's creatures are replaced by the host's, under the host's
+ids (`WorldService.SpawnMandragora/SpawnExplosiveCarrot` take one). Whoever wakes or hits a creature runs it, since it
+reacts to that game's player. The game only spawns them while loading a world.
+
+## 4. Mandragora creatures: original notes
 
 `AI.Mandragora` with states Sleep / Scream / Escape / Run / Death. Save: `MandragoraSave { Removed, AreaId, Position,
 Health, Activity, ... }`.
@@ -52,7 +59,15 @@ Health, Activity, ... }`.
 **Plan:** share "removed" (caught) like explosive carrots. Matching their running around would need the host to run
 them and joiners to show copies: a bigger job, later.
 
-## 5. Carrot boxes: medium
+## 5. Carrot boxes: DONE in 0.10.0 (built and unit-tested; not yet tried in game)
+
+Ended up slightly different from the plan below. The host decides who owns a box (`BoxTable`); a joiner asks before
+picking one up, and whoever throws a box simulates it until it rests. What the game does, from the ISIL dump: boxes are
+pooled; only `Inventory.CollectCarrot`, `CollectorDrone` and loading a save spawn them, and only selling despawns them
+(`SellPoint.TrySellBox`, `SellPoint.Interact`, `Robot`), so a hook on `WorldService.DespawnCarrotBox` sees every sale.
+A box a joiner carries is saved by the host as a free box where the joiner stands, so it's never lost.
+
+Original notes:
 
 `CarrotBox`: `Amount`, `CarrotsByField`, carried by a player or robot, physics, sold at sell points. Save:
 `CarrotBoxSave { Amount, Position, Rotation, IsPlayerCarried, RobotId }`. Boxes are spawned at runtime with no
@@ -74,5 +89,5 @@ damage only matters for a moment before the carrot is picked, and the pick itsel
 
 1. Robots/drones only on the host (+ positions for joiners). Prevents multiplied income.
 2. Pullable props, explosive carrots, mandragora removal (one small feature, same pattern as unlocks).
-3. Carrot boxes.
+3. Carrot boxes. (done)
 4. Mandragora movement (optional).

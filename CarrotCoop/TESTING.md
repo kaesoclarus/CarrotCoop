@@ -4,7 +4,7 @@ About 20–30 minutes. Do the steps in order; each one checks something that has
 yet. Press **F8** any time to see the status panel (who's connected, ping, team wallet, sync counts).
 
 **Host** = the player whose world you play in. **Joiner** = the friend joining. The joiner should note which save they
-start from: their own save is put back automatically next time they start the game (step 9 checks that).
+start from: their own save is put back automatically next time they start the game (step 11 checks that).
 
 ## 1. Install (joiner)
 
@@ -21,7 +21,11 @@ start from: their own save is put back automatically next time they start the ga
 
 ## 3. Seeing each other
 
-- [ ] Each sees the other as a coloured capsule with their Steam name above it, moving smoothly where they walk.
+- [ ] Each sees the other as a little farmer with their Steam name above, walking smoothly, holding the tool they select
+      (the right way round and a sensible size).
+- [ ] The other player is on the map, in the right place. Shift + middle-click sets a waypoint: on both maps.
+- [ ] F6: pick a phrase with the arrow keys and Enter. The other sees it, with the gesture.
+- [ ] F9: both players are listed with a ping. (Host: try removing someone at the very end.)
 - [ ] Each middle-clicks somewhere: the other sees a small diamond over that spot with their name and the distance.
 
 ## 4. Carrots
@@ -40,17 +44,44 @@ start from: their own save is put back automatically next time they start the ga
 - [ ] One player buys an upgrade: the other has it too, without paying.
 - [ ] One player unlocks something (gate, zone, teleport, tool slot...): it's unlocked in the other game.
 
+- [ ] Both sell carrots from the same field: both see the same field progress. Complete it: for both, one key.
+- [ ] Open a door, use an elevator and a fountain, pick up a collectable: the same in the other game. The fountain's bonus
+      goes to both.
+
 ## 7. Creatures and props
 
-- [ ] Catch a mandragora or pull a pullable prop: it's gone in the other game too.
-- [ ] Defeat an explosive carrot: gone in the other game too.
+- [ ] Pull a pullable prop: it's gone in the other game too.
+- [ ] Sleeping mandragoras and explosive carrots lie in the same places in both games.
+- [ ] One player wakes a mandragora: the other sees it run. Then the other hits it: it now flees from them.
+- [ ] Catch it: it's gone in the other game too, and only the catcher gets it.
+- [ ] Make an explosive carrot chase you: the other sees it, and sees it explode or die.
 
 ## 8. Robots (if the host has one)
 
 - [ ] On the joiner's screen, the robot moves where it moves in the host's game, its wheels turn, and it digs when
       the host's robot digs. It shouldn't do its own work on the joiner's side.
 
-## 9. Leaving and coming back
+- [ ] The joiner picks the robot up, walks, puts it down: the host sees it follow them and carry on from there.
+- [ ] Both try to pick up the same robot: only one gets it.
+
+## 9. Carrot boxes
+
+- [ ] The joiner sees the host's boxes where they lie. The joiner's own boxes from before are gone while joined.
+- [ ] Each fills up until a box pops out: the other sees it fall and come to rest in the same place.
+- [ ] The joiner picks up a box (there's a tiny delay), carries it: the host sees it in front of their ghost. Throw it.
+- [ ] Count down and both grab the same box: exactly one gets it.
+- [ ] Each sells a box, by hand and by throwing it into the sell point: it's gone for both, paid once.
+- [ ] The host's robot picks up and sells a box: it disappears for the joiner too.
+- [ ] The joiner quits while carrying a box: within about 30 seconds it drops in the host's world.
+
+## 10. Pausing
+
+- [ ] The host opens the pause menu while a robot or a thrown box is moving: it keeps moving for both.
+- [ ] Behind the menu the host's character doesn't move, look around or use tools, also when clicking Continue.
+- [ ] The host alt-tabs away for 10 seconds: the joiner notices nothing, and no pause menu is open on return.
+- [ ] Same for the joiner.
+
+## 11. Leaving and coming back
 
 - [ ] Joiner quits the game: the host sees "...disconnected".
 - [ ] Joiner starts the game again: message "restored your own save", and their world is as before joining.

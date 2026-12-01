@@ -42,6 +42,8 @@ internal static class Program
     private static int Main(string[] args)
     {
         if (args.Length > 0 && args[0] == "--selftest") return SelfTest();
+        if (args.Length > 0 && args[0] == "--fakehost") return FakeHost.Run(args.Length > 1 && int.TryParse(args[1], out var s) ? s : 600);
+        if (args.Length > 0 && args[0] == "--boxtest") return BoxTest.Run(args.Length > 1 && int.TryParse(args[1], out var w) ? w : 0);
         int count = args.Length > 0 && int.TryParse(args[0], out var c) ? Math.Clamp(c, 1, 7) : 3;
         string host = args.Length > 1 ? args[1] : "127.0.0.1";
         int port = args.Length > 2 && int.TryParse(args[2], out var p) ? p : 27555;

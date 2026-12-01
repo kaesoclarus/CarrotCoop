@@ -117,14 +117,15 @@ internal struct ObjectPose
 
     public const int Size = 4 * 5 + 1;
     private const uint Magic = 0x314F4351; // "QCO1"
+    private const uint CreatureMagic = 0x314D4351; // "QCM1": creatures, from whoever runs them (flags = speed x 10)
     public const int MaxPerPacket = 50;
 
-    public static byte[] Encode(IReadOnlyList<ObjectPose> poses)
+    public static byte[] Encode(IReadOnlyList<ObjectPose> poses, bool creatures = false)
     {
         int n = Math.Min(poses.Count, MaxPerPacket);
         var b = new byte[8 + n * Size];
         var s = b.AsSpan();
-        BinaryPrimitives.WriteUInt32LittleEndian(s, Magic);
+        BinaryPrimitives.WriteUInt32LittleEndian(s, creatures ? CreatureMagic : Magic);
         BinaryPrimitives.WriteInt32LittleEndian(s[4..], n);
         for (int i = 0; i < n; i++)
         {
@@ -142,9 +143,11 @@ internal struct ObjectPose
 
     public static bool IsPoses(ReadOnlySpan<byte> b) => b.Length >= 8 && BinaryPrimitives.ReadUInt32LittleEndian(b) == Magic;
 
+    public static bool IsCreatures(ReadOnlySpan<byte> b) => b.Length >= 8 && BinaryPrimitives.ReadUInt32LittleEndian(b) == CreatureMagic;
+
     public static bool TryDecode(ReadOnlySpan<byte> b, List<ObjectPose> into)
     {
-        if (!IsPoses(b)) return false;
+        if (!IsPoses(b) && !IsCreatures(b)) return false;
         int n = BinaryPrimitives.ReadInt32LittleEndian(b[4..]);
         if (n < 0 || n > MaxPerPacket || b.Length < 8 + n * Size) return false;
         for (int i = 0; i < n; i++)
@@ -159,6 +162,81 @@ internal struct ObjectPose
                 Yaw = BinaryPrimitives.ReadSingleLittleEndian(o[16..]),
                 Flags = o[20],
             });
+        }
+        return true;
+    }
+}
+
+/// <summary>
+/// Where moving carrot boxes are, sent ~10 times a second without guaranteed delivery: by the host for the boxes it
+/// simulates (and those a joiner does, passed on), by a joiner for a box it just threw.
+/// "QCB1", count, then per box: id, revision, position, rotation.
+/// </summary>
+internal struct BoxPose
+{
+    public ulong Id;
+    public uint Rev;        // the box's revision this belongs to; a late update from before a change is ignored
+    public float Px, Py, Pz, Qx, Qy, Qz, Qw;
+
+    public const int Size = 8 + 4 + 7 * 4;
+    private const uint Magic = 0x31424351; // "QCB1"
+    public const int MaxPerPacket = 25;
+
+    public bool IsValid => float.IsFinite(Px + Py + Pz + Qx + Qy + Qz + Qw);
+
+    public void Write(Span<byte> o)
+    {
+        BinaryPrimitives.WriteUInt64LittleEndian(o, Id);
+        BinaryPrimitives.WriteUInt32LittleEndian(o[8..], Rev);
+        BinaryPrimitives.WriteSingleLittleEndian(o[12..], Px);
+        BinaryPrimitives.WriteSingleLittleEndian(o[16..], Py);
+        BinaryPrimitives.WriteSingleLittleEndian(o[20..], Pz);
+        BinaryPrimitives.WriteSingleLittleEndian(o[24..], Qx);
+        BinaryPrimitives.WriteSingleLittleEndian(o[28..], Qy);
+        BinaryPrimitives.WriteSingleLittleEndian(o[32..], Qz);
+        BinaryPrimitives.WriteSingleLittleEndian(o[36..], Qw);
+    }
+
+    public static BoxPose Read(ReadOnlySpan<byte> o) => new()
+    {
+        Id = BinaryPrimitives.ReadUInt64LittleEndian(o),
+        Rev = BinaryPrimitives.ReadUInt32LittleEndian(o[8..]),
+        Px = BinaryPrimitives.ReadSingleLittleEndian(o[12..]),
+        Py = BinaryPrimitives.ReadSingleLittleEndian(o[16..]),
+        Pz = BinaryPrimitives.ReadSingleLittleEndian(o[20..]),
+        Qx = BinaryPrimitives.ReadSingleLittleEndian(o[24..]),
+        Qy = BinaryPrimitives.ReadSingleLittleEndian(o[28..]),
+        Qz = BinaryPrimitives.ReadSingleLittleEndian(o[32..]),
+        Qw = BinaryPrimitives.ReadSingleLittleEndian(o[36..]),
+    };
+
+    /// <summary>As many packets as it takes.</summary>
+    public static List<byte[]> Encode(IReadOnlyList<BoxPose> poses)
+    {
+        var packets = new List<byte[]>();
+        for (int at = 0; at < poses.Count; at += MaxPerPacket)
+        {
+            int n = Math.Min(poses.Count - at, MaxPerPacket);
+            var b = new byte[8 + n * Size];
+            BinaryPrimitives.WriteUInt32LittleEndian(b, Magic);
+            BinaryPrimitives.WriteInt32LittleEndian(b.AsSpan(4), n);
+            for (int i = 0; i < n; i++) poses[at + i].Write(b.AsSpan(8 + i * Size));
+            packets.Add(b);
+        }
+        return packets;
+    }
+
+    public static bool IsPoses(ReadOnlySpan<byte> b) => b.Length >= 8 && BinaryPrimitives.ReadUInt32LittleEndian(b) == Magic;
+
+    public static bool TryDecode(ReadOnlySpan<byte> b, List<BoxPose> into)
+    {
+        if (!IsPoses(b)) return false;
+        int n = BinaryPrimitives.ReadInt32LittleEndian(b[4..]);
+        if (n < 0 || n > MaxPerPacket || b.Length < 8 + n * Size) return false;
+        for (int i = 0; i < n; i++)
+        {
+            var p = Read(b[(8 + i * Size)..]);
+            if (p.IsValid) into.Add(p);
         }
         return true;
     }
@@ -224,8 +302,29 @@ internal abstract class Peer : IDisposable
     /// <summary>Joiner: the latest object positions from the host (robots), newest last (main thread).</summary>
     public readonly List<ObjectPose> ObjectPoses = new();
     public double ObjectPosesTime;
+    /// <summary>Carrot box positions received and not handled yet, with who sent them (main thread).</summary>
+    public readonly Queue<(Link From, BoxPose Pose)> BoxPoses = new();
+    private readonly List<BoxPose> _boxBuf = new();
+    /// <summary>Creature positions received and not handled yet, with who sent them (main thread).</summary>
+    public readonly Queue<(Link From, ObjectPose Pose)> CreaturePoses = new();
+    private readonly List<ObjectPose> _creatureBuf = new();
     /// <summary>Set when packets from an incompatible CarrotCoop version arrive.</summary>
     public bool ForeignVersionSeen;
+    /// <summary>Joiner: the host removed us.</summary>
+    public bool KickedByHost;
+    private readonly HashSet<object> _banned = new();
+    /// <summary>"QCK0": host to a player it removed.</summary>
+    public static readonly byte[] Kicked = { (byte)'Q', (byte)'C', (byte)'K', (byte)'0' };
+
+    /// <summary>Host: remove a player, and keep them out until the game restarts.</summary>
+    public void Kick(Link l)
+    {
+        if (Mode != NetMode.Host) return;
+        _banned.Add(l.Key);
+        for (int i = 0; i < 3; i++) SendTo(l.Key, Kicked); // no guarantee; told again whenever they knock
+        RemoveLink(l, "removed by the host");
+    }
+
     /// <summary>Joiner: the host said its game is full.</summary>
     public bool HostFull;
 
@@ -313,11 +412,11 @@ internal abstract class Peer : IDisposable
         return l;
     }
 
-    protected void RemoveLink(Link l)
+    protected void RemoveLink(Link l, string why = null)
     {
         Links.Remove(l);
         _byKey.Remove(l.Key);
-        Plugin.Logger?.LogInfo($"Dropped {l} (silent for {HostDropAfter:0} s); the slot is free again.");
+        Plugin.Logger?.LogInfo($"Dropped {l} ({why ?? $"silent for {HostDropAfter:0} s"}); the slot is free again.");
         LinkRemoved?.Invoke(l);
     }
 
@@ -334,6 +433,12 @@ internal abstract class Peer : IDisposable
     {
         var l = Find(key);
         if (l != null) return l;
+        if (_banned.Contains(key))
+        {
+            if (!_fullSent.TryGetValue(key, out var told) || time - told > 2) { _fullSent[key] = time; SendTo(key, Kicked); }
+            return null;
+        }
+        if (KickedByHost) return null;
         if (!MayCreateLink(key))
         {
             // Host is full: tell them (at most once every 2 s).
@@ -408,6 +513,27 @@ internal abstract class Peer : IDisposable
             ObjectPoses.Clear();
             if (ObjectPose.TryDecode(span, ObjectPoses)) ObjectPosesTime = time;
         }
+        else if (ObjectPose.IsCreatures(span))
+        {
+            var l = Find(key);
+            if (l == null) return;
+            l.LastReceive = time;
+            _creatureBuf.Clear();
+            if (ObjectPose.TryDecode(span, _creatureBuf))
+                foreach (var p in _creatureBuf)
+                    if (float.IsFinite(p.X + p.Y + p.Z + p.Yaw)) CreaturePoses.Enqueue((l, p));
+            while (CreaturePoses.Count > 1024) CreaturePoses.Dequeue();
+        }
+        else if (BoxPose.IsPoses(span))
+        {
+            var l = Find(key);
+            if (l == null) return;
+            l.LastReceive = time;
+            _boxBuf.Clear();
+            if (BoxPose.TryDecode(span, _boxBuf))
+                foreach (var p in _boxBuf) BoxPoses.Enqueue((l, p));
+            while (BoxPoses.Count > 1024) BoxPoses.Dequeue();
+        }
         else if (span.Length == 12 && BinaryPrimitives.ReadUInt32LittleEndian(span) == PingMagic)
         {
             var l = Find(key);
@@ -424,6 +550,12 @@ internal abstract class Peer : IDisposable
             if (rtt >= 0 && rtt < 30) l.Rtt = l.Rtt <= 0 ? rtt : l.Rtt * 0.7 + rtt * 0.3;
         }
         else if (span.SequenceEqual(Probe)) { }
+        else if (span.SequenceEqual(Kicked))
+        {
+            if (Mode != NetMode.Join || Find(key) == null || KickedByHost) return;
+            KickedByHost = true;
+            ClearLinks();
+        }
         else if (span.SequenceEqual(Full))
         {
             var l = Find(key);

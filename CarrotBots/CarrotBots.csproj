@@ -12,6 +12,8 @@
     <Compile Include="..\CarrotCoop\Net.cs" Link="Net.cs" />
     <Compile Include="..\CarrotCoop\Reliable.cs" Link="Reliable.cs" />
     <Compile Include="..\CarrotCoop\Wallet.cs" Link="Wallet.cs" />
+    <Compile Include="..\CarrotCoop\BoxTable.cs" Link="BoxTable.cs" />
+    <Compile Include="..\CarrotCoop\CreatureTable.cs" Link="CreatureTable.cs" />
     <Reference Include="$(BepInExDir)\core\BepInEx.Core.dll" />
   </ItemGroup>
 </Project>

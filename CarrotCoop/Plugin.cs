@@ -26,6 +26,14 @@ public class Plugin : BasePlugin
     internal static bool InvitesEnabled;
     internal static bool ProtectJoinerSave;
     internal static bool RobotsEnabled;
+    internal static bool BoxesEnabled;
+    internal static bool CreaturesEnabled;
+    internal static bool FieldsEnabled;
+    internal static bool WorldPartsEnabled;
+    internal static bool RobotCarryEnabled;
+    internal static bool MapEnabled;
+    internal static bool SocialEnabled;
+    internal static bool NoPauseEnabled;
     internal static bool PingsEnabled;
 
     public override void Load()
@@ -166,6 +174,13 @@ public class Plugin : BasePlugin
                 EconomyEnabled = true;
             }
         }
+        // Before Unlocks, which leaves creatures alone when this is on.
+        if (EconomyEnabled && Config.Bind("Sync", "Creatures", true,
+                "Share mandragoras and explosive carrots: same ones, same places, seen chasing and fleeing. Needs Economy on.").Value)
+        {
+            if (!compat.Ok(Compat.CreaturesFeature)) Logger.LogWarning("Creature sync disabled (game changed).");
+            else { Creatures.Register(Net, Reliable); CreaturesEnabled = true; }
+        }
         if (EconomyEnabled && Config.Bind("Sync", "Unlocks", true,
                 "Share world unlocks: purchases, gates, zones, fields, teleports, tools, robots, sell points, chests, " +
                 "great gates, hatches, key pillars, carrot vision. Needs Economy on (it refunds double charges).").Value)
@@ -184,6 +199,60 @@ public class Plugin : BasePlugin
             if (compat.Ok(Compat.RobotsFeature)) RobotsEnabled = true;
             else Logger.LogWarning("Robot sync disabled (game changed).");
         }
+        if (EconomyEnabled && Config.Bind("Sync", "Boxes", true,
+                "Share carrot boxes: everyone sees, carries and sells the same boxes. Needs Economy on.").Value)
+        {
+            if (!compat.Ok(Compat.BoxesFeature)) Logger.LogWarning("Carrot box sync disabled (game changed).");
+            else
+            {
+                // All three hooks or nothing: without them a box could be sold by two games.
+                var boxHarmony = new Harmony(Guid + ".boxes");
+                try
+                {
+                    boxHarmony.PatchAll(typeof(BoxPatches));
+                    Boxes.Register(Net, Reliable);
+                    BoxesEnabled = true;
+                }
+                catch (Exception e)
+                {
+                    try { boxHarmony.UnpatchSelf(); } catch { }
+                    Logger.LogError($"Carrot box sync disabled, couldn't hook the game: {e.Message}");
+                }
+            }
+        }
+        if (RobotsEnabled && EconomyEnabled)
+        {
+            if (compat.Ok(Compat.RobotCarryFeature)) { RobotCarry.Register(Net, Reliable); RobotCarryEnabled = true; }
+            else Logger.LogWarning("Carrying robots isn't shared (game changed).");
+        }
+        if (EconomyEnabled && Config.Bind("Sync", "Fields", true, "Share field progress (carrots sold per field, so fields complete for everyone). Needs Economy on.").Value)
+        {
+            if (compat.Ok(Compat.FieldsFeature)) { Fields.Register(Reliable); FieldsEnabled = true; }
+            else Logger.LogWarning("Field progress sync disabled (game changed).");
+        }
+        if (EconomyEnabled && Config.Bind("Sync", "World", true, "Share collectables, energy balls, elevators, doors, fountains and their bonuses, and a finished tutorial. Needs Economy on.").Value)
+        {
+            if (!compat.Ok(Compat.WorldPartsFeature)) Logger.LogWarning("World part sync disabled (game changed).");
+            else { WorldParts.Register(Reliable); WorldPartsEnabled = true; }
+        }
+        MapEnabled = Config.Bind("Network", "MapMarkers", true, "Show teammates, pings and waypoints on the map.").Value && compat.Ok(Compat.MapFeature);
+        var chatKey = Config.Bind("Network", "ChatKey", "F6", "Opens quick chat.").Value;
+        var playersKey = Config.Bind("Network", "PlayersKey", "F9", "Opens the player list.").Value;
+        if (compat.Ok(Compat.SocialFeature) && Hud.Enabled)
+        {
+            try { Social.SetKeys(chatKey, playersKey); Social.Register(Net, Reliable); SocialEnabled = true; }
+            catch (Exception e) { Logger.LogWarning($"Quick chat and player list disabled: {e.Message}"); }
+        }
+        if (Config.Bind("Network", "NoPause", true,
+                "While someone is connected, your pause menu doesn't stop the world, and alt-tabbing doesn't open it.").Value)
+        {
+            if (!compat.Ok(Compat.NoPauseFeature)) Logger.LogWarning("Pausing stays as it is (game changed).");
+            else
+            {
+                try { harmony.PatchAll(typeof(NoPausePatches)); NoPauseEnabled = true; }
+                catch (Exception e) { Logger.LogError($"Pausing stays as it is, couldn't hook the game: {e.Message}"); }
+            }
+        }
         if (compat.Ok(Compat.PingsFeature) && Hud.Enabled && Ghosts.Enabled)
         {
             try { Pings.SetKey(pingKey); Pings.Register(Reliable); PingsEnabled = true; }
@@ -193,7 +262,7 @@ public class Plugin : BasePlugin
                        $"economy sync {(EconomyEnabled ? "on" : "off")}, unlock sync {(UnlocksEnabled ? "on" : "off")}");
     }
 
-    internal const string Version = "0.9.3";
+    internal const string Version = "0.10.0";
 
     /// <summary>The game's code and Unity's (the interop assemblies), as opposed to .NET, BepInEx and Harmony.</summary>
     internal static bool IsGameAssembly(System.Reflection.Assembly a)
@@ -222,7 +291,16 @@ internal static class PlayerUpdatePatch
     private static bool _saveProtected;
     private static bool _robotsFailed;
     private static bool _statusFailed;
+    private static bool _boxesFailed;
+    private static bool _creaturesFailed;
+    private static bool _fieldsFailed;
+    private static bool _worldPartsFailed;
+    private static bool _robotCarryFailed;
+    private static bool _mapFailed;
+    private static bool _socialFailed;
+    private static bool _noPauseFailed;
     private static bool _pingsFailed;
+    private static bool _background;
 
     [HarmonyPostfix, HarmonyPatch(typeof(PlayerCharacter), "Update")]
     private static void AfterUpdate(PlayerCharacter __instance) => Tick(__instance, "Update");
@@ -237,6 +315,15 @@ internal static class PlayerUpdatePatch
         {
             if (_announced.Add(source))
                 Plugin.Logger.LogInfo($"{source} hook fired on {__instance.gameObject.name}.");
+
+            if (!_background)
+            {
+                // Otherwise Unity stops the whole game, network included, while its window isn't in front:
+                // a host who alt-tabs would freeze everyone.
+                _background = true;
+                Plugin.Logger.LogInfo($"Run in background was {(Application.runInBackground ? "on" : "off")}; on now.");
+                Application.runInBackground = true;
+            }
 
             int frame = Time.frameCount;
             if (frame == _lastFrame) return;
@@ -296,10 +383,59 @@ internal static class PlayerUpdatePatch
                 catch (Exception e) { _unlocksFailed = true; Plugin.Logger.LogError($"Unlock sync stopped: {e}"); Hud.Show("CarrotCoop: unlock sync stopped after an error (see log).", warn: true, seconds: 15); }
             }
 
+            // Before the robots, so one just picked up isn't pulled back.
+            if (Plugin.RobotCarryEnabled && !_robotCarryFailed)
+            {
+                try { RobotCarry.Tick(__instance); }
+                catch (Exception e) { _robotCarryFailed = true; Plugin.RobotCarryEnabled = false; Plugin.Logger.LogError($"Robot carrying stopped: {e}"); }
+            }
+
+            if (Plugin.MapEnabled && !_mapFailed)
+            {
+                try { MapMarkers.Tick(__instance); }
+                catch (Exception e) { _mapFailed = true; Plugin.MapEnabled = false; Plugin.Logger.LogError($"Map markers stopped: {e}"); }
+            }
+
+            if (Plugin.SocialEnabled && !_socialFailed)
+            {
+                try { Social.Tick(); }
+                catch (Exception e) { _socialFailed = true; Plugin.Logger.LogError($"Quick chat and player list stopped: {e}"); }
+            }
+
             if (Plugin.RobotsEnabled && !_robotsFailed)
             {
                 try { Robots.Tick(); }
                 catch (Exception e) { _robotsFailed = true; Plugin.Logger.LogError($"Robot sync stopped: {e}"); Hud.Show("CarrotCoop: robot sync stopped after an error (see log).", warn: true, seconds: 15); }
+            }
+
+            if (Plugin.NoPauseEnabled && !_noPauseFailed)
+            {
+                try { NoPause.Tick(__instance); }
+                catch (Exception e) { _noPauseFailed = true; Plugin.Logger.LogError($"Keeping the world running while paused stopped: {e}"); }
+            }
+
+            if (Plugin.FieldsEnabled && !_fieldsFailed)
+            {
+                try { Fields.Tick(__instance); }
+                catch (Exception e) { _fieldsFailed = true; Fields.Stop(); Plugin.Logger.LogError($"Field progress sync stopped: {e}"); Hud.Show("CarrotCoop: field progress sync stopped after an error (see log).", warn: true, seconds: 15); }
+            }
+
+            if (Plugin.WorldPartsEnabled && !_worldPartsFailed)
+            {
+                try { WorldParts.Tick(__instance); }
+                catch (Exception e) { _worldPartsFailed = true; WorldParts.Stop(); Plugin.Logger.LogError($"World part sync stopped: {e}"); Hud.Show("CarrotCoop: world part sync stopped after an error (see log).", warn: true, seconds: 15); }
+            }
+
+            if (Plugin.CreaturesEnabled && !_creaturesFailed)
+            {
+                try { Creatures.Tick(__instance); }
+                catch (Exception e) { _creaturesFailed = true; Creatures.Stop(); Plugin.Logger.LogError($"Creature sync stopped: {e}"); Hud.Show("CarrotCoop: creature sync stopped after an error (see log).", warn: true, seconds: 15); }
+            }
+
+            if (Plugin.BoxesEnabled && !_boxesFailed)
+            {
+                try { Boxes.Tick(__instance); }
+                catch (Exception e) { _boxesFailed = true; Boxes.Stop(); Plugin.Logger.LogError($"Carrot box sync stopped: {e}"); Hud.Show("CarrotCoop: carrot box sync stopped after an error (see log).", warn: true, seconds: 15); }
             }
 
             if (Plugin.InvitesEnabled && !_invitesFailed)

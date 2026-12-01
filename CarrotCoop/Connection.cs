@@ -41,6 +41,8 @@ internal static class Connection
     /// <summary>Names of everyone else in the game right now.</summary>
     public static IEnumerable<string> OthersPresent => Present.Select(NameOf);
 
+    public static IEnumerable<uint> SessionsPresent => Present.ToArray();
+
     public static string NameOf(uint session) =>
         Names.TryGetValue(session, out var n) ? n : "A player";
 

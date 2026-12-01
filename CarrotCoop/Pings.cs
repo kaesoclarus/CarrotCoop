@@ -34,6 +34,7 @@ internal static class Pings
         public string Name;                 // null for our own ping (distance only)
         public Color Color;
         public double Born, Until;
+        public bool Waypoint;
         public GameObject Root;
         public RectTransform Rect;
         public Image Icon;
@@ -106,9 +107,14 @@ internal static class Pings
             ? hit.point : origin + t.forward * 40f;
 
         uint me = Plugin.Reliable.Session;
-        Show(me, point, null);
+        // With Shift: a waypoint, which stays (also on the map) until you set another or ping it again.
+        bool shift = Keyboard.current is { } kb && kb.shiftKey != null && kb.shiftKey.isPressed;
+        byte kind = 0;
+        if (shift) kind = Markers.TryGetValue(me, out var had) && had.Waypoint && Vector3.Distance(had.World, point) < 8f ? (byte)2 : (byte)1;
+        Take(me, point, null, kind);
         if (Plugin.Net.Mode == NetMode.Echo) return;
-        var b = new byte[16];
+        var b = new byte[17];
+        b[16] = kind;
         BitConverter.TryWriteBytes(b.AsSpan(0), me);
         BitConverter.TryWriteBytes(b.AsSpan(4), point.x);
         BitConverter.TryWriteBytes(b.AsSpan(8), point.y);
@@ -122,15 +128,35 @@ internal static class Pings
         uint session = BitConverter.ToUInt32(p, 0);
         if (session == Plugin.Reliable.Session) return;
         var pos = new Vector3(BitConverter.ToSingle(p, 4), BitConverter.ToSingle(p, 8), BitConverter.ToSingle(p, 12));
-        Show(session, pos, Connection.NameOf(session));
+        if (!float.IsFinite(pos.x + pos.y + pos.z)) return;
+        Take(session, pos, Connection.NameOf(session), p.Length > 16 ? p[16] : (byte)0);
     }
 
-    private static void Show(uint session, Vector3 pos, string name)
+    /// <param name="kind">0 ping, 1 waypoint, 2 take the waypoint away</param>
+    private static void Take(uint session, Vector3 pos, string name, byte kind)
     {
+        if (kind == 2)
+        {
+            Clear(session);
+            if (Plugin.MapEnabled) MapMarkers.Remove(session);
+            return;
+        }
+        // A ping while you have a waypoint shows for a moment beside it.
+        bool waypoint = kind == 1;
+        if (Plugin.MapEnabled) MapMarkers.Spot(session, pos, name == null ? new Color(1f, 0.85f, 0.3f) : Ghosts.ColorOf(session), waypoint);
+        Show(session, pos, name, waypoint);
+    }
+
+    /// <summary>Where a teammate is, just for us.</summary>
+    internal static void ShowPlayer(uint session, Vector3 pos) => Show(session, pos, Connection.NameOf(session), false);
+
+    private static void Show(uint session, Vector3 pos, string name, bool waypoint)
+    {
+        if (!waypoint && Markers.TryGetValue(session, out var had) && had.Waypoint) return; // the waypoint stays
         Clear(session);
         Markers[session] = new Marker
         {
-            World = pos, Name = name, Born = Peer.Now, Until = Peer.Now + Duration,
+            World = pos, Name = name, Born = Peer.Now, Until = waypoint ? double.MaxValue : Peer.Now + Duration, Waypoint = waypoint,
             Color = name == null ? new Color(1f, 0.85f, 0.3f) : Ghosts.ColorOf(session),
         };
     }

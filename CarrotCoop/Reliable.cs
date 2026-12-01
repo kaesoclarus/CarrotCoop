@@ -20,6 +20,31 @@ internal enum MsgType : byte
     PlayerInfo = 10,    // a player's session and name (relayed)
     PlayerLeft = 11,    // host -> joiners: a player left (session)
     Ping = 12,          // "look here": a player's marker (session, position) (relayed)
+    BoxSync = 13,       // joiner -> host: send me all carrot boxes (payload 1 = "I'm starting over, take mine back")
+    BoxState = 14,      // host -> joiners: boxes as they are now (one that changed, or a part of the full list)
+    BoxNew = 15,        // joiner -> host: my game made a box
+    BoxClaim = 16,      // joiner -> host: may I pick this box up?
+    BoxGrant = 17,      // host -> joiner: yes, it's yours
+    BoxAction = 18,     // joiner -> host: I carried, threw, let go of or sold my box
+    BoxGone = 19,       // host -> joiners: a box is gone (sold)
+    CreatureSync = 20,  // joiner -> host: send me all creatures
+    CreatureList = 21,  // host -> joiners: part of the full list
+    CreatureClaim = 22, // joiner -> host: I woke it (1 = I hit it), so my game should run it
+    CreatureRelease = 23, // joiner -> host: it calmed down, here
+    CreatureOwner = 24, // host -> joiners: whose game runs it now (0 = asleep), and where it is
+    CreatureGone = 25,  // either way: killed, caught or (1) exploded; the host passes it on
+    FieldSync = 26,     // joiner -> host: send me all field counts
+    FieldSold = 27,     // joiner -> host: sold this many of each field's carrots
+    FieldTotals = 28,   // host -> joiner: the team's totals, and which of its messages they include
+    WorldPart = 29,     // a door, elevator, collectable... changed (relayed)
+    WorldPartSync = 30, // joiner -> host: send me all of those
+    WorldPartList = 31, // host -> joiner: part of that list
+    RobotCarry = 32,    // joiner -> host: I picked this robot up
+    RobotPlace = 33,    // joiner -> host: I put it down here
+    RobotDeny = 34,     // host -> joiner: you can't have that robot
+    PlayerLook = 35,    // the tool a player holds (relayed)
+    Chat = 36,          // a quick chat phrase (relayed)
+    Version = 37,       // each player's CarrotCoop version, to whoever they link to
 }
 
 /// <summary>Wire format for reliable messages and their acknowledgements.</summary>
@@ -144,7 +169,8 @@ internal sealed class ReliableChannel
 
     /// <summary>Shared game events: the host passes these on from one joiner to all the others.</summary>
     public static bool IsRelayed(MsgType t) =>
-        t is MsgType.Harvest or MsgType.UpgradeLevel or MsgType.Unlock or MsgType.PlayerInfo or MsgType.Ping;
+        t is MsgType.Harvest or MsgType.UpgradeLevel or MsgType.Unlock or MsgType.PlayerInfo or MsgType.Ping
+            or MsgType.WorldPart or MsgType.PlayerLook or MsgType.Chat;
 
     public int PendingCount => _net.Links.Sum(l => l.Unacked.Count);
     public int PendingTo(Link l) => l.Unacked.Count;

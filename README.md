@@ -10,17 +10,21 @@ settings to edit.
 
 ## What's shared
 
-- **Players:** everyone sees the others as coloured figures with their Steam name, plus a middle-click "look here"
-  marker.
+- **Players:** everyone sees the others as little farmers in their own colour, with their tool and Steam name, also on
+  the map. Pings, waypoints, quick chat and a player list.
+- **Field progress:** every carrot anyone sells counts, so fields complete for everyone.
+- **World:** collectables, energy balls, elevators, doors, fountains.
 - **Planted carrots:** a carrot anyone picks is gone for everyone.
 - **One team wallet:** coins, keys and mandragoras. Purchases at the same moment can't push it below zero.
 - **Upgrades and unlocks:** purchases, gates, zones, fields, teleports, tools, robots, sell points, chests, hatches, key
   pillars, carrot vision.
-- **Used-up things:** pulled props, defeated explosive carrots, caught mandragoras.
+- **Used-up things:** pulled props.
+- **Creatures:** the same mandragoras and explosive carrots for everyone, seen fleeing and chasing.
 - **Robots:** only the host's game runs them; everyone else sees them follow along.
 - **Joining late:** a joiner gets the host's whole progress. Your own save is set aside and put back next launch.
+- **Carrot boxes:** everyone sees, carries, throws and sells the same boxes.
 
-Not shared yet: carrot boxes, and where creatures run around. Loose carrots stay per player on purpose.
+Loose carrots stay per player on purpose.
 
 ## Install
 
@@ -53,7 +57,8 @@ dotnet run --project CarrotCoop.Tests -c Release -p:BepInExDir="<game folder>\Be
 .\Package-Friend.ps1 -GameDir "<path to the game folder>"   # builds dist\CarrotCoop.zip
 ```
 
-`CarrotBots` is a test tool: fake players that join your game over UDP (see `Bot-Test.ps1`).
+`CarrotBots` is a test tool: fake players that join your game over UDP (see `Bot-Test.ps1`), a scripted carrot box test
+(`--boxtest`), and a fake host to try the joining side alone (`--fakehost`).
 
 ## Licence
 

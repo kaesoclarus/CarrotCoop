@@ -85,6 +85,11 @@ internal static class Program
         StarNetwork();
         WalletRules();
         WalletSimulation();
+        BoxRules();
+        BoxSimulation();
+        CreatureRules();
+        FieldCounts();
+        Kicking();
         RealUdp();
         JoinStrings();
         Console.WriteLine(_failures == 0 ? "\nAll tests passed." : $"\n{_failures} test(s) failed.");
@@ -285,6 +290,272 @@ internal static class Program
     }
 
     // ---------------------------------------------------------------------------------------------------------
+
+    private static void FieldCounts()
+    {
+        Console.WriteLine("-- Field progress: four players selling, 20% packet loss");
+        var one = new FieldBook();
+        one.Local("F", 5); one.MarkSent(3, one.Take()); one.Local("F", 2);
+        Check(one.Show("F", 100) == 107 && one.Show("G", 4) == 4, "A joiner shows the host's total plus its own sales on the way");
+        one.Applied(3);
+        Check(one.Show("F", 105) == 107 && one.HasUnsent, "Once the host counted them they aren't added twice");
+        var many = Enumerable.Range(0, 60).ToDictionary(i => $"Level/Fields/Some Long Field Name {i}", i => i * 1000);
+        var packets = FieldWire.EncodeAll(9, many);
+        var back = packets.SelectMany(p => FieldWire.Decode(p).Counts).ToDictionary(k => k.Key, k => k.Value);
+        Check(packets.Count > 1 && packets.All(p => p.Length < 1200 && FieldWire.Decode(p).AppliedUpTo == 9) && back.Count == 60 && back.All(k => many[k.Key] == k.Value), "Field counts survive splitting into packets");
+        bool threw = false;
+        try { FieldWire.Decode(FieldWire.Encode(0, new Dictionary<string, int> { ["F"] = -5 })); } catch { threw = true; }
+        Check(threw, "Impossible counts are rejected");
+
+        MemPeer.Reset();
+        MemPeer.Drop = 0.2; MemPeer.MaxDelay = 0.15;
+        Peer.TestTime = 20000;
+        var rng = new Random(5);
+        var host = new Node("H", NetMode.Host, 1);
+        var joiners = new[] { new Node("A", NetMode.Join, 2), new Node("B", NetMode.Join, 3), new Node("C", NetMode.Join, 4) };
+        foreach (var n in joiners) n.Net.Connect("H");
+        var all = new List<Node> { host }; all.AddRange(joiners);
+        Run(all, 1);
+        int total = 0, sold = 0;
+        var book = joiners.ToDictionary(n => n, _ => new FieldBook());
+        var shown = joiners.ToDictionary(n => n, _ => 0);
+        int dropped = 0;
+        host.Ch.On(MsgType.FieldSold, p => total += FieldWire.Decode(p).Counts.Values.Sum());
+        foreach (var n in joiners)
+            n.Ch.On(MsgType.FieldTotals, p =>
+            {
+                var (upTo, c) = FieldWire.Decode(p);
+                book[n].Applied(upTo);
+                int show = book[n].Show("F", c["F"]);
+                if (show < shown[n]) dropped++;
+                shown[n] = show;
+            });
+        for (int i = 0; i < 400; i++)
+        {
+            foreach (var n in joiners)
+            {
+                if (rng.NextDouble() < 0.3) { int k = rng.Next(1, 9); sold += k; shown[n] += k; book[n].Local("F", k); }
+                if (i % 5 == 0 && book[n].HasUnsent) { var d = book[n].Take(); book[n].MarkSent(n.Ch.Send(MsgType.FieldSold, FieldWire.Encode(0, d)), d); }
+            }
+            if (rng.NextDouble() < 0.3) { int k = rng.Next(1, 9); sold += k; total += k; }
+            if (i % 5 == 0) foreach (var l in host.Net.Links) host.Ch.SendTo(l, MsgType.FieldTotals, FieldWire.Encode(l.LastDelivered, new Dictionary<string, int> { ["F"] = total }));
+            Step(all);
+        }
+        foreach (var n in joiners) if (book[n].HasUnsent) { var d = book[n].Take(); book[n].MarkSent(n.Ch.Send(MsgType.FieldSold, FieldWire.Encode(0, d)), d); }
+        Run(all, 10);
+        foreach (var l in host.Net.Links) host.Ch.SendTo(l, MsgType.FieldTotals, FieldWire.Encode(l.LastDelivered, new Dictionary<string, int> { ["F"] = total }));
+        Run(all, 10);
+        Check(total == sold, $"The host counted every sale once ({total} of {sold})");
+        Check(joiners.All(n => shown[n] == total), "Every player shows the same count");
+        Check(dropped == 0, "No count ever went backwards");
+        Peer.TestTime = null;
+    }
+
+    private static void Kicking()
+    {
+        Console.WriteLine("-- Removing a player; relayed chat");
+        MemPeer.Reset();
+        Peer.TestTime = 30000;
+        var host = new Node("H", NetMode.Host, 1);
+        var a = new Node("A", NetMode.Join, 2);
+        var b = new Node("B", NetMode.Join, 3);
+        a.Net.Connect("H"); b.Net.Connect("H");
+        var all = new List<Node> { host, a, b };
+        Run(all, 1);
+        a.Ch.Send(MsgType.Chat, new byte[] { 2, 0, 0, 0, 1 });
+        a.Ch.Send(MsgType.WorldPart, new byte[] { 1 });
+        a.Ch.Send(MsgType.FieldSold, new byte[] { 1 });
+        Run(all, 1);
+        Check(host.Count(MsgType.Chat) == 1 && b.Count(MsgType.Chat) == 1 && b.Count(MsgType.WorldPart) == 1 && a.Count(MsgType.Chat) == 0, "Chat and world changes reach the host and the other joiners");
+        Check(host.Count(MsgType.FieldSold) == 1 && b.Count(MsgType.FieldSold) == 0, "Field sales go to the host only");
+        host.Net.Kick(host.Net.Links.First(l => l.RemoteSession == 2));
+        Run(all, 2);
+        Check(a.Net.KickedByHost && a.Net.Links.Count == 0 && host.Net.Links.Count == 1, "A removed player is told and disconnected; the others stay");
+        Run(all, 5);
+        var again = new Node("A", NetMode.Join, 9);
+        again.Net.Connect("H");
+        all[1] = again;
+        Run(all, 5);
+        Check(host.Net.Links.Count == 1 && again.Net.KickedByHost, "They can't come back by restarting their game");
+        b.Net.Kick(b.Net.Links[0]);
+        Check(b.Net.Links.Count == 1, "A joiner can't remove anyone");
+        Peer.TestTime = null;
+    }
+
+    private static void CreatureRules()
+    {
+        Console.WriteLine("-- Creature rules");
+        const uint A = 11, B = 12;
+        var t = new CreatureTable();
+        t.Add("m1"); t.Add("x1");
+        Check(t.Claim(A, "m1", false) && t.OwnerOf("m1") == A, "Whoever wakes a creature runs it");
+        Check(!t.Claim(B, "m1", false) && t.OwnerOf("m1") == A, "Someone else waking it a moment later doesn't take it over");
+        Check(t.Claim(B, "m1", true) && t.OwnerOf("m1") == B, "...but hitting it does");
+        Check(!t.Release(A, "m1") && t.Release(B, "m1") && t.OwnerOf("m1") == 0, "Only the one running it can let it go");
+        t.Claim(A, "m1", false); t.Claim(A, "x1", true);
+        Check(t.ReleaseAll(A).Count == 2 && t.OwnerOf("x1") == 0, "A player who leaves lets go of all of theirs");
+        Check(t.Remove("x1") && !t.Claim(A, "x1", true) && !t.Has("x1"), "A dead one can't be claimed");
+        Check(!t.Claim(A, "nope", true) && !t.Claim(0, "m1", true), "Unknown creatures and players are ignored");
+        var many = Enumerable.Range(0, 80).Select(i => new CreatureEntry { Id = $"runtime/{i:x32}", Kind = i % 2 == 0 ? CreatureKind.Mandragora : CreatureKind.Explosive, Area = "Field/Area" + i, Owner = (uint)i, Px = i, Yaw = 90, Health = 3 }).ToList();
+        var packets = CreatureWire.EncodeList(many);
+        var back = packets.SelectMany(p => CreatureWire.DecodeList(p).List).ToList();
+        Check(packets.Count > 1 && packets.All(p => p.Length < 1200) && back.Count == 80 && back[79].Id == many[79].Id && back[79].Area == "Field/Area79" && back[79].Px == 79 && back[79].Kind == CreatureKind.Explosive,
+              "The creature list survives splitting into packets");
+        Check(CreatureWire.DecodeList(CreatureWire.EncodeList(new List<CreatureEntry>()).Single()).Flags == (CreatureWire.First | CreatureWire.Last), "An empty creature list is sent too");
+        Check(CreatureWire.Decode(CreatureWire.Encode("m1", 7, 1, 2, 3, 4)) == ("m1", 7u, 1f, 2f, 3f, 4f), "Creature messages encode and decode");
+        var pose = ObjectPose.Encode(new List<ObjectPose> { new() { Id = 5, X = 6 } }, creatures: true);
+        var got = new List<ObjectPose>();
+        Check(ObjectPose.IsCreatures(pose) && !ObjectPose.IsPoses(pose) && !BoxPose.IsPoses(pose) && ObjectPose.TryDecode(pose, got) && got[0].X == 6, "Creature positions aren't confused with robots or boxes");
+    }
+
+    private static BoxEntry NewBox(ulong id, int amount = 1000) =>
+        new() { Id = id, Amount = amount, Fields = new[] { 600, 400 }, Px = 1, Py = 2, Pz = 3 };
+
+    private static void BoxRules()
+    {
+        Console.WriteLine("-- Carrot box rules");
+        const uint A = 11, B = 12;
+        var t = new BoxTable();
+        t.Add(NewBox(1));
+        Check(t.Claim(A, 1) && !t.Claim(B, 1) && t.Find(1).Owner == A && t.Find(1).Hold == BoxHold.Player, "Two players grab the same box: the first gets it, the second is refused");
+        var p = t.Find(1).Pose;
+        Check(!t.Act(B, BoxAct.Throw, p) && !t.Act(B, BoxAct.Gone, p) && !t.Act(B, BoxAct.Release, p) && t.Find(1).Owner == A, "Nobody can throw, let go of or sell someone else's box");
+        Check(!t.Moved(A, p), "A carried box doesn't take position updates");
+        uint rev = t.Find(1).Rev;
+        p.Px = 9;
+        Check(t.Act(A, BoxAct.Throw, p) && t.Find(1).Owner == A && t.Find(1).Hold == BoxHold.Free && t.Find(1).Px == 9 && t.Find(1).Rev == rev + 1, "A thrown box stays its thrower's, where they threw it, with a new revision");
+        Check(!t.Claim(B, 1), "A box in flight can't be claimed by someone else");
+        p.Px = 12;
+        Check(t.Moved(A, p) && !t.Moved(B, p) && t.Find(1).Px == 12, "Only the thrower moves it");
+        Check(t.Act(A, BoxAct.Release, p) && t.Find(1).Owner == 0 && t.Claim(B, 1), "Once at rest it's the host's again and anyone can claim it");
+        Check(t.Act(B, BoxAct.Gone, p) && t.Find(1) == null && !t.Act(B, BoxAct.Gone, p) && !t.New(A, NewBox(1)), "Sold once, it's gone for good: no second sale, no coming back");
+
+        t.Add(NewBox(2));
+        t.HostChanged(t.Find(2), BoxHold.Hidden, t.Find(2).Pose);
+        Check(!t.Claim(A, 2), "A box inside a robot can't be claimed");
+        t.HostChanged(t.Find(2), BoxHold.Player, t.Find(2).Pose);
+        Check(!t.Claim(A, 2), "A box the host carries can't be claimed");
+
+        Check(t.New(A, NewBox(3)) && t.Find(3).Owner == A && !t.New(A, NewBox(3)), "A joiner's new box is added once, even if announced twice");
+        Check(!t.New(A, NewBox(4, 0)), "An empty box isn't added");
+        var freed = t.ReleaseAll(A);
+        Check(freed.Count == 1 && t.Find(3).Owner == 0 && t.Find(3).Hold == BoxHold.Free, "A joiner who leaves gives their boxes back to the host");
+        Check(t.Act(A, BoxAct.Gone, t.Find(3).Pose) && t.Find(3) == null, "A sale from before we took a box back still counts, so it can't be sold twice");
+        t.New(A, NewBox(5)); t.ReleaseAll(A); t.Claim(B, 5);
+        Check(!t.Act(A, BoxAct.Gone, t.Find(5).Pose) && t.Find(5).Owner == B, "...unless someone else has it by now");
+
+        var many = Enumerable.Range(1, 60).Select(i => NewBox((ulong)i << 32 | 7, i)).ToList();
+        var packets = BoxWire.EncodeFull(many);
+        var back = packets.SelectMany(x => BoxWire.DecodeState(x).Boxes).ToList();
+        Check(packets.Count > 1 && packets.All(x => x.Length < 1100) && back.Count == 60 && back[59].Id == many[59].Id && back[59].Amount == 60 && back[59].Fields.SequenceEqual(many[59].Fields) && back[59].Pz == 3,
+              "The full box list survives splitting into packets");
+        Check((BoxWire.DecodeState(packets[0]).Flags & BoxWire.First) != 0 && (BoxWire.DecodeState(packets[^1]).Flags & BoxWire.Last) != 0 && (BoxWire.DecodeState(packets[0]).Flags & BoxWire.Last) == 0, "First and last packets are marked");
+        var empty = BoxWire.DecodeState(BoxWire.EncodeFull(new List<BoxEntry>()).Single());
+        Check(empty.Flags == (BoxWire.First | BoxWire.Last) && empty.Boxes.Count == 0, "An empty list is sent too");
+        Check(BoxWire.TryDecodeAct(BoxWire.EncodeAct(BoxAct.Throw, p), out var act, out var pose) && act == BoxAct.Throw && pose.Id == p.Id && pose.Px == p.Px, "Box actions encode and decode");
+        var nan = p; nan.Px = float.NaN;
+        Check(!BoxWire.TryDecodeAct(BoxWire.EncodeAct(BoxAct.Throw, nan), out _, out _) && !BoxWire.TryDecodeAct(new byte[5], out _, out _), "Broken box actions are rejected");
+        var poses = Enumerable.Range(0, 60).Select(i => new BoxPose { Id = (ulong)i, Rev = 3, Px = i, Qw = 1 }).ToList();
+        var got = new List<BoxPose>();
+        var pp = BoxPose.Encode(poses);
+        bool all = pp.All(x => BoxPose.TryDecode(x, got));
+        Check(all && got.Count == 60 && got[59].Px == 59 && pp.All(x => x.Length < 1200), "Box positions encode and decode");
+        Check(!BoxPose.IsPoses(ObjectPose.Encode(new List<ObjectPose>())) && !ObjectPose.IsPoses(pp[0]) && !PlayerState.TryRead(pp[0], out _) && !ReliableWire.TryRead(pp[0], out _), "Box positions aren't confused with other packets");
+    }
+
+    /// <summary>
+    /// Three joiners fight over the host's boxes through a lossy network, following the mod's rules (carry only after
+    /// a grant, sell only while owning). Every box must be sold exactly once, and all games must agree at the end.
+    /// </summary>
+    private static void BoxSimulation()
+    {
+        Console.WriteLine("-- Carrot boxes: three joiners fighting over 40 boxes, 20% packet loss");
+        MemPeer.Reset();
+        MemPeer.Drop = 0.2; MemPeer.MaxDelay = 0.15;
+        Peer.TestTime = 9000;
+        var rng = new Random(3);
+        var host = new Node("H", NetMode.Host, 1);
+        var joiners = new[] { new Node("A", NetMode.Join, 2), new Node("B", NetMode.Join, 3), new Node("C", NetMode.Join, 4) };
+        foreach (var n in joiners) n.Net.Connect("H");
+        var all = new List<Node> { host }; all.AddRange(joiners);
+        Run(all, 1);
+
+        var table = new BoxTable();
+        for (ulong i = 1; i <= 40; i++) table.Add(NewBox(i));
+        var sold = new Dictionary<ulong, int>();
+        int denied = 0, carryingTwo = 0;
+        var known = joiners.ToDictionary(n => n, n => Enumerable.Range(1, 40).Select(i => (ulong)i).ToHashSet());
+        var holding = joiners.ToDictionary(n => n, n => 0UL);
+        var claiming = joiners.ToDictionary(n => n, n => 0UL);
+
+        void State(BoxEntry e) => host.Ch.Send(MsgType.BoxState, BoxWire.EncodeState(e));
+        host.Ch.On(MsgType.BoxClaim, p =>
+        {
+            ulong id = BitConverter.ToUInt64(p, 0);
+            var from = host.Ch.From;
+            if (table.Claim(from.RemoteSession, id)) { State(table.Find(id)); host.Ch.SendTo(from, MsgType.BoxGrant, p); }
+            else
+            {
+                denied++;
+                if (table.Find(id) is { } e) host.Ch.SendTo(from, MsgType.BoxState, BoxWire.EncodeState(e));
+                else host.Ch.SendTo(from, MsgType.BoxGone, p);
+            }
+        });
+        host.Ch.On(MsgType.BoxAction, p =>
+        {
+            BoxWire.TryDecodeAct(p, out var act, out var pose);
+            var from = host.Ch.From;
+            if (!table.Act(from.RemoteSession, act, pose)) return;
+            if (act == BoxAct.Gone) host.Ch.Broadcast(MsgType.BoxGone, BitConverter.GetBytes(pose.Id), except: from);
+            else State(table.Find(pose.Id));
+        });
+        foreach (var n in joiners)
+        {
+            n.Ch.On(MsgType.BoxGrant, p => { holding[n] = BitConverter.ToUInt64(p, 0); claiming[n] = 0; });
+            n.Ch.On(MsgType.BoxGone, p => { var id = BitConverter.ToUInt64(p, 0); known[n].Remove(id); if (claiming[n] == id) claiming[n] = 0; });
+            n.Ch.On(MsgType.BoxState, p =>
+            {
+                foreach (var e in BoxWire.DecodeState(p).Boxes)
+                    if (claiming[n] == e.Id && e.Owner != n.Ch.Session) claiming[n] = 0; // refused
+            });
+        }
+        for (int step = 0; step < 6000 && table.Boxes.Count > 0; step++)
+        {
+            foreach (var n in joiners)
+            {
+                if (rng.NextDouble() > 0.3) continue;
+                if (holding[n] != 0)
+                {
+                    var pose = new BoxPose { Id = holding[n], Qw = 1 };
+                    if (rng.Next(2) == 0)
+                    {
+                        sold[holding[n]] = sold.TryGetValue(holding[n], out var c) ? c + 1 : 1;
+                        known[n].Remove(holding[n]);
+                        n.Ch.Send(MsgType.BoxAction, BoxWire.EncodeAct(BoxAct.Gone, pose));
+                    }
+                    else
+                    {
+                        n.Ch.Send(MsgType.BoxAction, BoxWire.EncodeAct(BoxAct.Throw, pose));
+                        n.Ch.Send(MsgType.BoxAction, BoxWire.EncodeAct(BoxAct.Release, pose));
+                    }
+                    holding[n] = 0;
+                }
+                else if (claiming[n] == 0 && known[n].Count > 0)
+                {
+                    claiming[n] = known[n].Min(); // everyone wants the same one
+                    n.Ch.Send(MsgType.BoxClaim, BitConverter.GetBytes(claiming[n]));
+                }
+            }
+            Step(all);
+            if (holding.Values.Where(v => v != 0).GroupBy(v => v).Any(g => g.Count() > 1)) carryingTwo++;
+        }
+        Run(all, 10);
+        Check(sold.Count == 40 && sold.Values.All(v => v == 1), $"Every box was sold exactly once ({sold.Values.Sum()} sales of {sold.Count} boxes)");
+        Check(carryingTwo == 0, "No box was ever in two players' hands");
+        Check(denied > 20, $"...and they really did fight over them ({denied} refusals)");
+        Check(table.Boxes.Count == 0 && joiners.All(n => known[n].Count == 0), "All four games agree that the boxes are gone");
+        Peer.TestTime = null;
+    }
 
     private static void WalletRules()
     {

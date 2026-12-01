@@ -85,6 +85,10 @@ internal static class Economy
         _nextHello = 0;
         _helloNonce++;
         Mine.Clear();
+        if (Plugin.BoxesEnabled) Boxes.RequestResync();
+        if (Plugin.CreaturesEnabled) Creatures.RequestResync();
+        if (Plugin.FieldsEnabled) Fields.RequestResync();
+        if (Plugin.WorldPartsEnabled) WorldParts.RequestResync();
         Plugin.Logger.LogInfo("Economy: asking the host for a full resync.");
     }
 
@@ -112,6 +116,9 @@ internal static class Economy
 
     /// <summary>When the current world finished loading (+ settle time). Other features wait for this too.</summary>
     public static double ReadyAt => _inv == null ? double.MaxValue : _baselineUntil;
+
+    /// <summary>The local player's inventory, or null before it's loaded.</summary>
+    internal static Inventory LocalInventory => _inv != null && !_inv.WasCollected && _inv ? _inv : null;
 
     /// <summary>
     /// Run a game action on behalf of another player without it costing us anything: whatever coins/keys/mandragoras

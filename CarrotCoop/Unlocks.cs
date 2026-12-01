@@ -86,13 +86,14 @@ internal static class Unlocks
             s.Harvested = true;
             p.Restore(s);
         });
-        Add<ExplosiveCarrot>(15, "explosive-carrot", e => e.Capture().Removed, e =>
+        // Matched by position in the scene, which is only a guess for creatures: Creatures does it properly.
+        if (!Plugin.CreaturesEnabled) Add<ExplosiveCarrot>(15, "explosive-carrot", e => e.Capture().Removed, e =>
         {
             var s = e.Capture();
             s.Removed = true;
             e.Restore(s);
         });
-        Add<Mandragora>(16, "mandragora", m => m.IsCollected || m.IsDead, m =>
+        if (!Plugin.CreaturesEnabled) Add<Mandragora>(16, "mandragora", m => m.IsCollected || m.IsDead, m =>
         {
             var s = m.Capture();
             s.Removed = true;
@@ -109,7 +110,7 @@ internal static class Unlocks
 
     // ---- Discovery -----------------------------------------------------------------------------
 
-    private static string IdOf(Component c)
+    internal static string IdOf(Component c)
     {
         try
         {
@@ -167,6 +168,13 @@ internal static class Unlocks
     internal static Tool CurrentTool()
     {
         try { return _player != null && !_player.WasCollected ? FindTools()?.Selected : null; }
+        catch { return null; }
+    }
+
+    /// <summary>The local player's copy of a tool, or null.</summary>
+    internal static Tool ToolOf(ToolType type)
+    {
+        try { return _player != null && !_player.WasCollected ? FindTools()?.GetTool(type) : null; }
         catch { return null; }
     }
 

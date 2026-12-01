@@ -8,17 +8,27 @@ their own copy of the game.
 
 | Thing | How |
 |---|---|
-| Player position and facing | Each other player shows up as a coloured capsule (orange, blue, purple, yellow...) with a green "nose" and their Steam name above it |
+| Players | Each other player shows up as a little farmer in their own colour, walking and holding the tool they've selected, with their Steam name above |
+| Map | Teammates, pings and waypoints are on the game's map |
 | Planted carrots | A carrot anyone picks disappears for everyone |
 | Coins, keys, mandragoras | One team wallet. Everyone's earning and spending adds up |
 | Upgrades | Buying an upgrade gives it to everyone (it's paid for once) |
 | World unlocks | Purchases, gates, zones, fields, teleports, tools, robots, sell points, chests, great gates, elevator hatches, key pillars, carrot vision |
-| Used-up things | Pulled props, defeated explosive carrots and caught mandragoras are gone for everyone |
+| Used-up things | Pulled props are gone for everyone |
+| Creatures | Mandragoras and explosive carrots are the same ones in the same places for everyone, and you see them flee from or chase the player who woke them. Killed, caught or exploded: gone for everyone; whoever did it gets the loot |
 | Robots | Only the host's game runs robots; everyone else sees them follow the host's (wheels and digging animated), so they don't earn several times over |
+| Carrot boxes | Everyone sees the same boxes and can carry, throw and sell them. Each box is sold once, and the coins go to the team wallet. A box another player carries floats in front of them |
+| Field progress | Every carrot anyone sells counts for its field, so fields, key pillars, zones and bonuses complete for everyone |
+| World | Collectables, energy balls, elevators, doors, fountains (and the bonus they give, for the whole team), and a finished tutorial |
+| Carrying robots | Any player can pick a robot up and put it down; the host's game runs it |
+| Quick chat | **F6**: a short list of phrases with gestures (arrow keys, Enter). The text shows over your figure |
+| Player list | **F9**: who's here and their ping, where they are, friends you can join. The host can remove someone (Delete twice) and change the number of places (Left/Right) |
+| Waypoint | **Shift + ping** sets one that stays, also on the map; Shift + ping near it takes it away |
 | Ping marker | Middle-click to mark where you're looking: a small diamond on everyone's screen with your name and the distance, shooter-style |
-| Joining | A joiner gets the host's wallet, upgrades, unlocks and harvested carrots |
+| Joining | A joiner gets the host's wallet, upgrades, unlocks, harvested carrots and carrot boxes |
 
-**Not shared yet:** carrot boxes, and where mandragoras and explosive carrots run around (each game moves its own). Loose (dug-up) carrots
+**Not shared:** Joiners can't push a lying box by walking into it, only pick it up. Another player's explosion doesn't
+throw you about. Loose (dug-up) carrots
 and partial carrot damage stay per player on purpose. Your collector drones are your own and work in your game.
 
 ## Install
@@ -52,7 +62,11 @@ edition of the game (all the demo, or all the full game). One player hosts; up t
 3. Everyone's screen says who joined, and the joiner's game says when it has synced. More friends join the same
    way until the game is full (4 players by default).
 
-Every other player appears as a coloured capsule with their Steam name above it.
+Every other player appears as a little farmer in their own colour, with their Steam name above.
+
+**Pausing:** while someone is connected, opening the pause menu doesn't stop the world, so nobody freezes the others.
+Your character stands still behind the menu, so stop somewhere safe. Alt-tabbing keeps the game running too. Alone in
+your world, the menu pauses as usual.
 
 **Your own save stays yours.** Joining copies the host's progress into your game while you play, but the moment
 you join, CarrotCoop sets your own save aside and puts it back the next time you start the game (you'll see a
@@ -90,6 +104,10 @@ Settings are in `<game folder>\BepInEx\config\local.carrotcoop.cfg` (created the
 | Network | PingKey | MiddleMouse | Drops a ping marker: `MiddleMouse`, `MouseBack`, `MouseForward`, or a key like `F6` |
 | Network | MaxPlayers | 4 | Most players in one game, host included (2-8). Only the host's setting counts |
 | Network | PlayerName | | Your name as others see it. Empty = your Steam name |
+| Network | ChatKey | F6 | Opens quick chat |
+| Network | PlayersKey | F9 | Opens the player list |
+| Network | MapMarkers | true | Show teammates, pings and waypoints on the map |
+| Network | NoPause | true | While someone is connected, your pause menu doesn't stop the world, and alt-tabbing doesn't open it |
 | Network | Transport | Steam | Host/Join: `Steam` or `Udp` (direct IP connection). Auto always uses Steam |
 | Network | HostAddress | | Join only. Steam: host's Steam name or SteamID64. Udp: host's IP |
 | Network | AllowStrangers | false | Hosting over Steam: also accept players who aren't your Steam friends |
@@ -100,6 +118,10 @@ Settings are in `<game folder>\BepInEx\config\local.carrotcoop.cfg` (created the
 | Sync | Economy | true | Share wallet and upgrades |
 | Sync | Unlocks | true | Share world unlocks (needs Economy) |
 | Sync | Robots | true | Only the host runs robots; others see copies following them |
+| Sync | Fields | true | Share field progress (needs Economy) |
+| Sync | World | true | Share collectables, energy balls, elevators, doors, fountains and a finished tutorial (needs Economy) |
+| Sync | Creatures | true | Share mandragoras and explosive carrots (needs Economy) |
+| Sync | Boxes | true | Share carrot boxes (needs Economy) |
 | Sync | ProtectJoinerSave | true | Set your own save aside when you join someone, and restore it next launch |
 
 ## Troubleshooting

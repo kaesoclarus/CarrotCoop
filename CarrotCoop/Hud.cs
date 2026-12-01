@@ -96,7 +96,7 @@ internal static class Hud
 internal static class HudView
 {
     private static GameObject _root;
-    private static TextMeshProUGUI _text, _status;
+    private static TextMeshProUGUI _text, _status, _panel;
     private static TMP_FontAsset _font;
     private static double _nextTry;
 
@@ -150,11 +150,27 @@ internal static class HudView
         srt.anchoredPosition = new Vector2(-40, -40);
         srt.sizeDelta = new Vector2(900, 700);
 
+        // Quick chat and player list, left of the middle.
+        var pgo = new GameObject("Panel");
+        pgo.transform.SetParent(_root.transform, false);
+        _panel = pgo.AddComponent<TextMeshProUGUI>();
+        _panel.font = font;
+        _panel.fontSize = 26;
+        _panel.richText = true;
+        _panel.raycastTarget = false;
+        _panel.alignment = TextAlignmentOptions.Left;
+        _panel.lineSpacing = 14;
+        var prt = _panel.rectTransform;
+        prt.anchorMin = prt.anchorMax = prt.pivot = new Vector2(0, 0.5f);
+        prt.anchoredPosition = new Vector2(60, 0);
+        prt.sizeDelta = new Vector2(900, 700);
+
         Plugin.Logger.LogInfo($"On-screen messages ready (font '{font.name}').");
         return true;
     }
 
     public static void SetText(string s) => _text.text = s;
+    public static void SetPanel(string s) { if (_panel != null && !_panel.WasCollected) _panel.text = s; }
     public static void SetStatus(string s) { if (_status != null && !_status.WasCollected) _status.text = s; }
 
     public static TMP_FontAsset Font()
@@ -287,6 +303,10 @@ internal static class StatusPanel
         if (Plugin.EconomyEnabled) Line(Economy.StatusLine());
         if (Plugin.HarvestEnabled) Line(HarvestSync.StatusLine());
         if (Plugin.UnlocksEnabled) Line(Unlocks.StatusLine());
+        if (Plugin.BoxesEnabled) Line(Boxes.StatusLine());
+        if (Plugin.CreaturesEnabled) Line(Creatures.StatusLine());
+        if (Plugin.FieldsEnabled) Line(Fields.StatusLine());
+        if (Plugin.WorldPartsEnabled) Line(WorldParts.StatusLine());
         if (Plugin.RobotsEnabled) Line(Robots.StatusLine());
         Line($"{ToggleKey} to hide", "AAAAAA");
         return sb.ToString();

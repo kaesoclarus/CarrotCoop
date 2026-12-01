@@ -25,6 +25,13 @@ internal static class Ghosts
 
     public static bool Enabled = true;
     public static int Count => All.Count;
+    public static IEnumerable<uint> Sessions => All.Keys;
+
+    /// <summary>A speech bubble over a player for a moment, with a gesture.</summary>
+    public static void Say(uint session, string text, Emote emote)
+    {
+        if (All.TryGetValue(session, out var g)) g.Say(text, emote);
+    }
 
     public static void Add(PlayerState s)
     {
@@ -54,9 +61,17 @@ internal static class Ghosts
     /// <summary>A player's colour (their ghost's), or gold for players without a ghost yet (and ourselves).</summary>
     public static Color ColorOf(uint session) => All.TryGetValue(session, out var g) ? g.Color : new Color(1f, 0.85f, 0.3f);
 
+    /// <summary>Where a player's ghost stands, if it's showing. For things they carry.</summary>
+    public static bool TryPose(uint session, out Vector3 position, out Quaternion rotation)
+    {
+        position = default; rotation = Quaternion.identity;
+        return All.TryGetValue(session, out var g) && g.TryPose(out position, out rotation);
+    }
+
     public static void Remove(uint session)
     {
         if (All.Remove(session, out var g)) g.Destroy();
+        if (Plugin.MapEnabled) MapMarkers.RemovePlayer(session);
     }
 }
 
@@ -76,7 +91,12 @@ internal sealed class Ghost
     private uint _lastSeq;
     private double _lastRecv = -999;
 
-    private GameObject _root, _head;
+    private GameObject _root;
+    private Figure _figure;
+    private Vector3 _lastPos;
+    private float _speed;
+    private string _said;
+    private double _saidUntil;
     private readonly uint _session;
     private readonly Color _color;
     public Color Color => _color;
@@ -91,7 +111,16 @@ internal sealed class Ghost
 
     public double IdleFor => Peer.Now - _lastRecv;
 
-    private string Name => Plugin.Net.Mode == NetMode.Echo ? "You (echo)" : Connection.NameOf(_session);
+    public void Say(string text, Emote emote)
+    {
+        _said = text;
+        _saidUntil = Peer.Now + 4;
+        _nextTagRefresh = 0;
+        _figure?.Play(emote);
+    }
+
+    private string Name => _said != null && Peer.Now < _saidUntil ? $"{PlainName}: {_said}" : PlainName;
+    private string PlainName => Plugin.Net.Mode == NetMode.Echo ? "You (echo)" : Connection.NameOf(_session);
 
     public void Destroy()
     {
@@ -164,8 +193,22 @@ internal sealed class Ghost
         }
 
         _root.transform.SetPositionAndRotation(pos + _offset, Quaternion.Euler(0, yaw, 0));
-        _head.transform.localRotation = Quaternion.Euler(pitch, 0, 0);
+        var flat = pos - _lastPos;
+        flat.y = 0;
+        _lastPos = pos;
+        float moved = flat.magnitude / Mathf.Max(Time.deltaTime, 1e-4f);
+        _speed = Mathf.Lerp(_speed, moved > 40f ? 0f : moved, 1f - Mathf.Exp(-12f * Time.deltaTime));
+        _figure.Update(_speed, pitch, Plugin.SocialEnabled ? Social.ToolOf(_session) : QuadrillionCarrots.ToolType.Hands);
         UpdateTag();
+    }
+
+    public bool TryPose(out Vector3 position, out Quaternion rotation)
+    {
+        position = default; rotation = Quaternion.identity;
+        if (!Alive(_root) || !_root.activeSelf) return false;
+        position = _root.transform.position;
+        rotation = _root.transform.rotation;
+        return true;
     }
 
     private static Vector3 P(in PlayerState s) => new(s.Px, s.Py, s.Pz);
@@ -177,16 +220,8 @@ internal sealed class Ghost
         _root = new GameObject($"CarrotCoop Ghost {_session:X8}");
         Object.DontDestroyOnLoad(_root);
 
-        // Body: a 1.8 m capsule standing on the position (which is at the player's feet).
-        var body = Part(PrimitiveType.Capsule, _root.transform, new Vector3(0, 0.9f, 0), new Vector3(0.6f, 0.9f, 0.6f));
-        Tint(body, _color);
-
-        // Head pivot at eye height (the game's camera pivot is 1.7 m up); pitches with the look.
-        _head = new GameObject("Head");
-        _head.transform.SetParent(_root.transform, false);
-        _head.transform.localPosition = new Vector3(0, 1.7f, 0);
-        var nose = Part(PrimitiveType.Cube, _head.transform, new Vector3(0, 0, 0.35f), new Vector3(0.15f, 0.15f, 0.4f));
-        Tint(nose, new Color(0.2f, 0.8f, 0.2f));
+        // Stands on the position, which is at the player's feet.
+        _figure = new Figure(_root.transform, _color);
 
         Plugin.Logger.LogInfo("Ghost created.");
         _tag = null;

@@ -17,7 +17,10 @@ namespace CarrotCoop;
 internal static class Compat
 {
     internal const string Core = "Core", Harvest = "Harvest", Economy = "Economy", Unlocks = "Unlocks", Ghost = "Ghost",
-                          HudFeature = "Hud", Invites = "Invites", RobotsFeature = "Robots", PingsFeature = "Pings";
+                          HudFeature = "Hud", Invites = "Invites", RobotsFeature = "Robots", PingsFeature = "Pings",
+                          BoxesFeature = "Boxes", NoPauseFeature = "NoPause", CreaturesFeature = "Creatures",
+                          FieldsFeature = "Fields", WorldPartsFeature = "WorldParts", RobotCarryFeature = "RobotCarry",
+                          MapFeature = "Map", SocialFeature = "Social";
 
     /// <summary>Which feature a class of the mod belongs to.</summary>
     private static string FeatureOf(Type t)
@@ -28,10 +31,18 @@ internal static class Compat
             "HarvestSync" or "HarvestPatches" => Harvest,
             "Economy" => Economy,
             "Unlocks" => Unlocks,
-            "Ghost" => Ghost,
+            "Ghost" or "Figure" => Ghost,
             "Hud" or "HudView" or "NameTag" or "StatusPanel" => HudFeature,
             "Invites" => Invites,
             "Robots" => RobotsFeature,
+            "Boxes" or "BoxPatches" => BoxesFeature,
+            "Creatures" => CreaturesFeature,
+            "Fields" => FieldsFeature,
+            "WorldParts" => WorldPartsFeature,
+            "RobotCarry" => RobotCarryFeature,
+            "MapMarkers" => MapFeature,
+            "Social" => SocialFeature,
+            "NoPause" or "NoPausePatches" => NoPauseFeature,
             "Pings" => PingsFeature,
             _ => Core,
         };

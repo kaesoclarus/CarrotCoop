@@ -67,6 +67,25 @@ internal static class Robots
         else if (net.Mode == NetMode.Join) TickJoiner();
     }
 
+    internal static Robot Find(int id) =>
+        All.TryGetValue(id, out var e) && e.Robot != null && !e.Robot.WasCollected && e.Robot ? e.Robot : null;
+
+    internal static int IdOf(Robot r)
+    {
+        foreach (var e in All.Values) if (e.Robot != null && e.Robot.Pointer == r.Pointer) return e.Id;
+        return 0;
+    }
+
+    /// <summary>Joiner: we put a robot down (or had to let go of it); it follows the host's again.</summary>
+    internal static void Placed(int id)
+    {
+        if (!All.TryGetValue(id, out var e) || Find(id) == null) return;
+        e.Puppet = false; // switched off again next frame: letting go switches parts of it on
+        var t = e.Robot.transform;
+        e.Target = t.position;
+        e.TargetYaw = t.eulerAngles.y;
+    }
+
     private static void Scan()
     {
         Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppArrayBase<UnityEngine.Object> found;
@@ -122,6 +141,7 @@ internal static class Robots
         {
             var r = e.Robot;
             if (r == null || r.WasCollected || !r) continue;
+            if (Plugin.RobotCarryEnabled && RobotCarry.IsMine(e.Id)) continue;
             if (!e.Puppet) MakePuppet(e);
         }
 
@@ -146,6 +166,7 @@ internal static class Robots
         foreach (var e in All.Values)
         {
             if (!e.Puppet || !e.HasTarget || e.Robot == null || e.Robot.WasCollected || !e.Robot) continue;
+            if (Plugin.RobotCarryEnabled && (RobotCarry.IsMine(e.Id) || e.Robot.IsCarried)) continue; // in our hands
             var t = e.Robot.transform;
             var pos = Vector3.Lerp(t.position, e.Target, k);
             var rot = Quaternion.Slerp(t.rotation, Quaternion.Euler(0, e.TargetYaw, 0), k);
