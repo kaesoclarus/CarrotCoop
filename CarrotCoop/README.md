@@ -8,7 +8,7 @@ their own copy of the game.
 
 | Thing | How |
 |---|---|
-| Players | Each other player shows up as a little farmer in their own colour, walking and holding the tool they've selected, with their Steam name above |
+| Players | Each other player shows up in their own colour as the body they picked (farmer, rabbit, snowman with a carrot nose, or giant carrot), walking and holding the tool they've selected, with their Steam name above. You see them use it as they do: pulling with both hands, stabbing with the fork, sweeping the rake, holding the vacuum, kicking back when something is fired |
 | Map | Teammates, pings and waypoints are on the game's map |
 | Planted carrots | A carrot anyone picks disappears for everyone |
 | Coins, keys, mandragoras | One team wallet. Everyone's earning and spending adds up |
@@ -30,6 +30,8 @@ their own copy of the game.
 | Ping marker | Middle-click to mark where you're looking: a small diamond on everyone's screen with your name and the distance, shooter-style |
 | Joining | A joiner gets the host's wallet, upgrades, unlocks, harvested carrots, carrot boxes and tutorial progress |
 
+| Pulling | A carrot someone is pulling rises out of the ground in everyone's game as it happens; two players pulling the same carrot add up |
+| Joining from the menu | While a friend is hosting, the main menu says so: **F7** loads your save and joins them. Steam's "Join Game" works from the menu too |
 | Loose carrots | Dug-up carrots lie on the ground in every game once they land; whoever collects one (player, robot or drone) takes it for everyone. If two players grab the same carrot at once, the later one gives it back |
 
 **Not shared:** carrots knocked out of someone's inventory (they have no ID) and partial carrot damage stay per
@@ -125,6 +127,8 @@ Settings are in `<game folder>\BepInEx\config\local.carrotcoop.cfg` (created the
 | Network | PlayerName | | Your name as others see it. Empty = your Steam name |
 | Network | ChatKey | F6 | Opens quick chat |
 | Network | PlayersKey | F9 | Opens the player list |
+| Network | PlayerModel | Farmer | Your body as others see it: `Farmer`, `Rabbit`, `Snowman`, `Carrot`. Also changed in the player list (F9) |
+| Network | MenuJoin | true | Show friends who are hosting on the main menu, and join them from there |
 | Network | MapMarkers | true | Show teammates, pings and waypoints on the map |
 | Network | NoPause | true | While someone is connected, your pause menu doesn't stop the world, and alt-tabbing doesn't open it |
 | Network | Transport | Steam | Host/Join: `Steam` or `Udp` (direct IP connection). Auto always uses Steam |
@@ -141,6 +145,8 @@ Settings are in `<game folder>\BepInEx\config\local.carrotcoop.cfg` (created the
 | Sync | World | true | Share collectables, energy balls, elevators, doors, fountains and a finished tutorial (needs Economy) |
 | Sync | Creatures | true | Share mandragoras and explosive carrots (needs Economy) |
 | Sync | Boxes | true | Share carrot boxes (needs Economy) |
+| Sync | LooseCarrots | true | Share dug-up carrots lying on the ground (needs Harvest) |
+| Sync | PullProgress | true | Show carrots others are pulling rising out of the ground (needs Harvest) |
 | Sync | ProtectJoinerSave | true | Set your own save aside when you join someone, and restore it next launch |
 
 ## Troubleshooting

@@ -71,23 +71,31 @@ internal static class Invites
 
     private static void PollGameInvite(SteamPeer steam)
     {
-        var session = CrossPlatform._session;
-        if (session == null) return;
-        var pending = session.PendingInvite;
-        if (pending == null || !pending.HasValue) return;
-        string js = pending.Value.JoinString ?? "";
-        if (js == _lastJoinString) return;
-        _lastJoinString = js;
-        Plugin.Logger.LogInfo($"Steam join request received in game: '{js}'");
-
-        ulong id = JoinString.Parse(js);
-        if (id == 0) return; // not ours: leave it for the game
-        session.ClearPendingInvite();
+        ulong id = TakeGameInvite();
+        if (id == 0) return;
         if (steam.Mode == NetMode.Host && steam.Links.Count > 0)
         {
             Hud.Show("Can't join: other players are already in your world.", warn: true);
             return;
         }
         steam.JoinFriend(id);
+    }
+
+    /// <summary>A "Join Game" on a CarrotCoop host that Steam handed to the game while it runs (0: none).</summary>
+    internal static ulong TakeGameInvite()
+    {
+        var session = CrossPlatform._session;
+        if (session == null) return 0;
+        var pending = session.PendingInvite;
+        if (pending == null || !pending.HasValue) return 0;
+        string js = pending.Value.JoinString ?? "";
+        if (js == _lastJoinString) return 0;
+        _lastJoinString = js;
+        Plugin.Logger.LogInfo($"Steam join request received in game: '{js}'");
+
+        ulong id = JoinString.Parse(js);
+        if (id == 0) return 0; // not ours: leave it for the game
+        session.ClearPendingInvite();
+        return id;
     }
 }

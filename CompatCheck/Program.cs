@@ -31,6 +31,8 @@ internal static class Program
         ("QuadrillionCarrots.CarrotManagerBurst/Chunk", "NativeFieldInfoPtr_FieldId"),
         ("QuadrillionCarrots.CarrotManagerBurst/Chunk", "NativeFieldInfoPtr_Rotation"),
         ("QuadrillionCarrots.CarrotManagerBurst/Chunk", "NativeFieldInfoPtr_Scale"),
+        ("QuadrillionCarrots.CarrotManagerBurst/Chunk", "NativeFieldInfoPtr_Health"),
+        ("QuadrillionCarrots.CarrotManagerBurst/Chunk", "NativeFieldInfoPtr_MaxHealth"),
     };
 
     private sealed class Problem

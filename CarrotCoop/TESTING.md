@@ -19,6 +19,8 @@ start from: their own save is put back automatically next time they start the ga
 - [ ] Joiner: in the Steam friends list, right-click the host → **Join Game** (game closed is fine, Steam starts it).
       If "Join Game" isn't there, start the game, load any world, and wait for the green "...is hosting CarrotCoop.
       Press F7" line, then press F7.
+- [ ] From the main menu: host loads their world, joiner starts the game and stays on the main menu. Within a few
+      seconds the menu shows "...is hosting CarrotCoop. Press F7". F7 loads the joiner's save and joins.
 - [ ] Both see a "joined" message; the joiner sees "Connected to ...'s world" then "Synced with the host's world".
 - [ ] F8 on both: the other player is listed with a ping.
 
@@ -26,6 +28,10 @@ start from: their own save is put back automatically next time they start the ga
 
 - [ ] Each sees the other as a little farmer with their Steam name above, walking smoothly, holding the tool they select
       (the right way round and a sensible size).
+- [ ] F9 > *"Your look"*: Enter cycles Farmer, Rabbit, Snowman, Carrot. The other sees the body change within a second,
+      tool still in hand. It's remembered next launch.
+- [ ] Use each tool while the other watches: pulling by hand (both arms tug), fork (stabs), rake (sweeps), vacuum
+      (held up, shaking), a launcher (arm kicks back on each shot). It stops when you let go.
 - [ ] The other player is on the map, in the right place. Shift + middle-click sets a waypoint: on both maps.
 - [ ] F6: pick a phrase with the arrow keys and Enter. The other sees it, with the gesture.
 - [ ] F9: both players are listed with a ping. (Host: try removing someone at the very end.)
@@ -40,6 +46,9 @@ start from: their own save is put back automatically next time they start the ga
 - [ ] The other vacuums them up: they disappear in the digger's game, and only the one who vacuumed gets them.
 - [ ] Both vacuum the same pile at once: afterwards your carrot counts add up to the pile, nobody got extra.
 - [ ] A joiner arriving late sees the host's loose carrots lying around.
+- [ ] One pulls a carrot by hand slowly: in the other game it rises out of the ground as it's pulled. Let go: it sinks
+      back in both. Both pull the same carrot: it comes out faster, and only one gets it.
+- [ ] Loose carrots lie in the same spot in both games, and vacuuming one makes it vanish in the other game at once.
 - [ ] The joiner's world shows the host's already-picked areas as empty from the start.
 
 ## 5. Team wallet
@@ -55,6 +64,8 @@ start from: their own save is put back automatically next time they start the ga
 
 - [ ] One player buys an upgrade: the other has it too, without paying.
 - [ ] One player unlocks something (gate, zone, teleport, tool slot...): it's unlocked in the other game.
+- [ ] (New save) One player unlocks a gate: the other's "unlock a gate" tutorial step is done too.
+- [ ] One player unlocks a sell point: the other sees it open and can sell there.
 - [ ] One player puts a mandragora into a teleport stone (or a teleport that takes several): the other sees it there
       too, and the teleport opens for both once the last one is in.
 

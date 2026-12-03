@@ -1,6 +1,6 @@
 CarrotCoop: co-op for Quadrillion Carrots (up to 4 players)
 ============================================================
-Version 0.12.0, made for the full game. An unofficial fan mod.
+Version 0.13.0, made for the full game. An unofficial fan mod.
 Every player needs their own copy of Quadrillion Carrots on Steam,
 and everyone playing together needs the same CarrotCoop version.
 
@@ -19,8 +19,10 @@ PLAY TOGETHER
   - Friends join in any of these ways:
       * the host presses F9 > Invite friends, and you accept in Steam,
       * in your Steam friends list, right-click the host > "Join Game",
-      * or start the game, load any world, and press F7 when it says
+      * or start the game and press F7 on the main menu when it says
         someone is hosting.
+  Pick how you look to the others (farmer, rabbit, snowman or giant
+  carrot) in the F9 player list.
   Joining gives you the host's world. Your own save is kept safe: it's put
   back the next time you start the game (unless you choose in F9 to keep the
   co-op world as your save).

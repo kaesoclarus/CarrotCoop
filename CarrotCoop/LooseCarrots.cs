@@ -29,8 +29,9 @@ namespace CarrotCoop;
 internal static class LooseCarrots
 {
     private const double PollEvery = 0.25;
-    private const float MovedSqr = 1f;  // a carrot more than a metre from where we last said is sent again
-    private const int GoneAfter = 2;    // polls in a row a shared carrot has to be missing before it counts as taken
+    private const float MovedSqr = 0.25f; // a carrot more than half a metre from where we last said is sent again
+    private const int GoneAfter = 1;    // polls a shared carrot has to be missing before it counts as taken (we look
+                                        // right after the game's carrot update, so nothing is half-moved then)
     private const int MaxQueued = 20000;
 
     private sealed class Entry
@@ -48,6 +49,7 @@ internal static class LooseCarrots
         public readonly HashSet<int> DugHere = new();
         public readonly List<LooseRec> Incoming = new();
         public readonly HashSet<int> IncomingGone = new();
+        public readonly Dictionary<int, DynamicCarrot> Moving = new(); // shared carrots that are dynamic here, watched every frame
         public double NextPoll;
     }
 
@@ -187,6 +189,7 @@ internal static class LooseCarrots
                 s.NextPoll = Peer.Now + PollEvery;
                 Poll(m, key, s);
             }
+            else if (s.Moving.Count > 0) WatchMoving(key, s);
         }
         catch (Exception e) { Fail("update", e); }
     }
@@ -239,6 +242,7 @@ internal static class LooseCarrots
         ChunkIds.Clear();
         Out.Clear();
         Gone.Clear();
+        s.Moving.Clear();
         bool host = IsHost;
 
         // Landed (or moved) carrots to tell the others about.
@@ -251,7 +255,9 @@ internal static class LooseCarrots
             int id = c.PersistentId;
             if (id < 0) continue;
             Present.Add(id);
-            if (!c.Settled || c.IsCollected) continue;
+            if (c.IsCollected) continue;
+            if (s.Shared.ContainsKey(id)) s.Moving[id] = c;
+            if (!c.Settled) continue;
             if (s.Shared.TryGetValue(id, out var e))
             {
                 if ((c.Position - e.Pos).sqrMagnitude > MovedSqr) Out.Add(Remember(m, s, RecOf(c)).Rec);
@@ -280,27 +286,44 @@ internal static class LooseCarrots
             _sent += Out.Count;
             Log($"Loose carrots: {Out.Count} landed here, sent.");
         }
-        if (Gone.Count > 0)
+        if (Gone.Count > 0) ReportTaken(key, s, Gone);
+    }
+
+    /// <summary>Every frame between polls: has one of the shared carrots moving here just been collected?</summary>
+    private static void WatchMoving(int key, Share s)
+    {
+        Gone.Clear();
+        List<int> drop = null;
+        foreach (var (id, c) in s.Moving)
         {
-            foreach (var id in Gone) s.Shared.Remove(id);
-            _taken += Gone.Count;
-            if (host)
-            {
-                var kept = new List<int>(Gone.Count);
-                uint me = Plugin.Net.LocalSession;
-                foreach (var id in Gone)
-                {
-                    if (Claims.Claim(key, id, me)) kept.Add(id);
-                    else _refund++; // a joiner's report got here first
-                }
-                foreach (var p in LooseWire.EncodeIds(key, kept)) Channel.Send(MsgType.LooseGone, p);
-            }
-            else
-            {
-                foreach (var p in LooseWire.EncodeIds(key, Gone)) Channel.Send(MsgType.LooseGone, p);
-            }
-            Log($"Loose carrots: {Gone.Count} taken here.");
+            if (c == null || c.PersistentId != id) (drop ??= new List<int>()).Add(id); // reused for another carrot
+            else if (c.IsCollected && s.Shared.ContainsKey(id)) Gone.Add(id);
         }
+        if (drop != null) foreach (var id in drop) s.Moving.Remove(id);
+        if (Gone.Count > 0) ReportTaken(key, s, Gone);
+    }
+
+    private static void ReportTaken(int key, Share s, List<int> gone)
+    {
+        foreach (var id in gone) { s.Shared.Remove(id); s.Moving.Remove(id); }
+        _taken += gone.Count;
+        if (IsHost)
+        {
+            var kept = new List<int>(gone.Count);
+            uint me = Plugin.Net.LocalSession;
+            foreach (var id in gone)
+            {
+                if (Claims.Claim(key, id, me)) kept.Add(id);
+                else _refund++; // a joiner's report got here first
+            }
+            foreach (var p in LooseWire.EncodeIds(key, kept)) Channel.Send(MsgType.LooseGone, p);
+        }
+        else
+        {
+            foreach (var p in LooseWire.EncodeIds(key, gone)) Channel.Send(MsgType.LooseGone, p);
+        }
+        Log($"Loose carrots: {gone.Count} taken here.");
+        gone.Clear();
     }
 
     // ---- Applying what others did ----------------------------------------------------------------------
@@ -311,6 +334,7 @@ internal static class LooseCarrots
         foreach (var id in s.IncomingGone)
         {
             s.Shared.Remove(id);
+            s.Moving.Remove(id);
             for (int i = s.Incoming.Count - 1; i >= 0; i--) if (s.Incoming[i].Id == id) s.Incoming.RemoveAt(i);
             if (RemoveFromWorld(m, id, null)) done++;
         }
@@ -363,7 +387,10 @@ internal static class LooseCarrots
         s.Incoming.Clear();
     }
 
-    /// <summary>Lay a loose carrot down the way the game does when loading a save.</summary>
+    /// <summary>
+    /// Lay a loose carrot down the way the game does when loading a save: as a resting carrot in its chunk, exactly where
+    /// it lies in the other game. Touching it (vacuum, rake, explosion) turns it into a moving carrot as usual.
+    /// </summary>
     private static void Place(CarrotManagerBurst m, in LooseRec r)
     {
         HarvestSync.EnsureCollected(m, r.Id); // the planted carrot it came from is gone here too
@@ -375,7 +402,7 @@ internal static class LooseCarrots
             Position = new SerializableVector3 { X = r.X, Y = r.Y, Z = r.Z },
             Rotation = new SerializableQuaternion { X = r.Qx, Y = r.Qy, Z = r.Qz, W = r.Qw },
             Scale = r.Scale > 0 ? r.Scale : 1f,
-            IsInstanced = false,
+            IsInstanced = true, // resting exactly where it lies in the other game (no physics settling it elsewhere)
         };
         m._savedDugUpCarrots[r.Id] = save;
         var coord = m.WorldToChunk(pos);

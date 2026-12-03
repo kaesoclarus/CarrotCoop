@@ -92,7 +92,13 @@ internal static class Unlocks
     public static void Register(ReliableChannel ch)
     {
         Add<Purchasable>(1, "purchase", p => p._isUnlocked, p => p.Unlock());
-        Add<Gate>(2, "gate", g => g.IsUnlocked, g => g.Unlock());
+        // The game tells the tutorial about a gate straight from Gate.Interact (not through TutorialService.Record),
+        // so a gate opened in another game has to be reported here too, or "unlock a gate" never completes.
+        Add<Gate>(2, "gate", g => g.IsUnlocked, g =>
+        {
+            g.Unlock();
+            try { Game.World?.Tutorial?.GateUnlocked(g); } catch { }
+        });
         Add<Zone>(3, "zone", z => z.IsUnlocked, z => z.Unlock());
         Add<Field>(4, "field", f => f.IsUnlocked, f => f.Unlock());
         // Stone teleports open by themselves once their stones are lit (shared below); this catches up one that opened
@@ -107,7 +113,8 @@ internal static class Unlocks
         Add<TeleportPurchasable>(6, "teleport-purchase", t => t._isPurchased, t => t.Purchase());
         Add<ToolPurchaseSlot>(7, "tool-slot", t => t._isPurchased, t => t.SetPurchased());
         Add<Robot>(8, "robot", r => r.IsPurchased, r => r.Purchase());
-        Add<SellPoint>(9, "sell-point", s => s._isUnlocked, s => { s._isUnlocked = true; SellPoint.NotifyUnlocked(); });
+        // UnlockInstantly: the flag, the open animation state and colliders, then the "sell points changed" notice.
+        Add<SellPoint>(9, "sell-point", s => s._isUnlocked, s => s.UnlockInstantly());
         Add<Chest>(10, "chest", c => c._isOpen, c => c.RestoreOpen());
         Add<GreatGate>(11, "great-gate", g => g.IsOpen, g => g.RestoreOpen());
         Add<ElevatorHatch>(12, "hatch", h => h.IsOpen, h => h.RestoreOpen());

@@ -194,7 +194,13 @@ internal sealed class Ghost
         _lastPos = pos;
         float moved = flat.magnitude / Mathf.Max(Time.deltaTime, 1e-4f);
         _speed = Mathf.Lerp(_speed, moved > 40f ? 0f : moved, 1f - Mathf.Exp(-12f * Time.deltaTime));
-        _figure.Update(_speed, pitch, Plugin.SocialEnabled ? Social.ToolOf(_session) : QuadrillionCarrots.ToolType.Hands);
+        var model = ModelNow;
+        if (_figure.Model != model)
+        {
+            _figure.Destroy();
+            _figure = new Figure(_root.transform, _color, model);
+        }
+        _figure.Update(_speed, pitch, Plugin.SocialEnabled ? Social.ToolOf(_session) : QuadrillionCarrots.ToolType.Hands, b.Action);
         UpdateTag();
     }
 
@@ -207,6 +213,8 @@ internal sealed class Ghost
         return true;
     }
 
+    private Model ModelNow => Plugin.SocialEnabled ? Social.ModelOf(_session) : Model.Farmer;
+
     private static Vector3 P(in PlayerState s) => new(s.Px, s.Py, s.Pz);
 
     private static bool Alive(Object o) => o != null && !o.WasCollected && o.GetInstanceID() != 0 && o;
@@ -217,7 +225,7 @@ internal sealed class Ghost
         Object.DontDestroyOnLoad(_root);
 
         // Stands on the position, which is at the player's feet.
-        _figure = new Figure(_root.transform, _color);
+        _figure = new Figure(_root.transform, _color, ModelNow);
 
         Plugin.Logger.LogInfo("Ghost created.");
         _tag = null;

@@ -20,8 +20,10 @@ internal struct PlayerState
     public float Yaw, Pitch;
     public uint Session;      // the player's random per-launch ID: tells players apart and spots restarts
     public bool Forwarded;    // relayed by the host on behalf of another joiner (filled on receive)
+    public byte Action;       // what they're doing with their tool right now (ToolAction flags); 0 from mods before 0.13
 
-    public const int Size = 4 + 4 + 8 + 12 + 12 + 8 + 4;
+    private const int BaseSize = 4 + 4 + 8 + 12 + 12 + 8 + 4;
+    public const int Size = BaseSize + 1;
     private const uint Magic = 0x32434351;          // "QCC2": straight from the player (QCC1 = mod 0.1-0.3)
     private const uint ForwardMagic = 0x32464351;   // "QCF2": the host passing on another joiner's update
 
@@ -37,12 +39,13 @@ internal struct PlayerState
             f = f[4..];
         }
         BinaryPrimitives.WriteUInt32LittleEndian(b[48..], Session);
+        b[52] = Action;
     }
 
     /// <summary>The same update, marked as relayed by the host.</summary>
     public static byte[] AsForwarded(ReadOnlySpan<byte> original)
     {
-        var b = original[..Size].ToArray();
+        var b = original[..Math.Min(Size, original.Length)].ToArray();
         BinaryPrimitives.WriteUInt32LittleEndian(b, ForwardMagic);
         return b;
     }
@@ -50,7 +53,7 @@ internal struct PlayerState
     public static bool TryRead(ReadOnlySpan<byte> b, out PlayerState s)
     {
         s = default;
-        if (b.Length < Size) return false;
+        if (b.Length < BaseSize) return false;
         uint magic = BinaryPrimitives.ReadUInt32LittleEndian(b);
         if (magic != Magic && magic != ForwardMagic) return false;
         s.Forwarded = magic == ForwardMagic;
@@ -62,6 +65,7 @@ internal struct PlayerState
         s.Vx = f[3]; s.Vy = f[4]; s.Vz = f[5];
         s.Yaw = f[6]; s.Pitch = f[7];
         s.Session = BinaryPrimitives.ReadUInt32LittleEndian(b[48..]);
+        s.Action = b.Length > BaseSize ? b[BaseSize] : (byte)0;
         return true;
     }
 }

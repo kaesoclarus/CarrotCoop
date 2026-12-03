@@ -11,13 +11,16 @@ settings to edit.
 
 ## What's shared
 
-- **Players:** everyone sees the others as little farmers in their own colour, with their tool and Steam name, also on
-  the map, moving smoothly even on a shaky connection. Pings, waypoints, quick chat and a player list.
+- **Players:** everyone sees the others in their own colour as a farmer, rabbit, snowman or giant carrot (each player
+  picks), with their tool and Steam name, also on the map, moving smoothly even on a shaky connection. You see them
+  use their tools as they do it. Pings, waypoints, quick chat and a player list.
+- **Joining from the main menu:** when a friend is hosting, the main menu says so; press F7 to join them.
 - **Inviting:** the host invites Steam friends from the player list (F9); friends can also join from Steam.
 - **Field progress:** every carrot anyone sells counts, so fields complete for everyone.
 - **World:** collectables, energy balls, elevators, doors, fountains.
 - **Tutorial:** what anyone does towards a tutorial objective counts for everyone.
-- **Planted carrots:** a carrot anyone picks is gone for everyone.
+- **Planted carrots:** a carrot anyone picks is gone for everyone, and one being pulled rises out of the ground for
+  everyone as it happens.
 - **One team wallet:** coins, keys and mandragoras. Purchases at the same moment can't push it below zero.
 - **Upgrades and unlocks:** purchases, gates, zones, fields, teleports, tools, robots, sell points, chests, hatches, key
   pillars, carrot vision, mandragoras placed in teleports.

@@ -111,6 +111,14 @@ internal static class Program
               ps2.Yaw == 183.9f && ps2.Pitch == -20 && ps2.Session == 0xBEEF && !ps2.Forwarded, "PlayerState encodes and decodes");
         Check(PlayerState.TryRead(PlayerState.AsForwarded(buf), out var fw) && fw.Forwarded && fw.Session == 0xBEEF && fw.Px == 1,
               "Forwarded PlayerState keeps the original player's data");
+        var acting = Ps; acting.Action = 3;
+        var abuf = new byte[PlayerState.Size];
+        acting.Write(abuf);
+        Check(PlayerState.TryRead(abuf, out var ac) && ac.Action == 3 && PlayerState.TryRead(PlayerState.AsForwarded(abuf), out var acf) && acf.Action == 3,
+              "PlayerState carries what the player is doing with their tool (forwarded too)");
+        Check(PlayerState.TryRead(abuf.AsSpan(0, PlayerState.Size - 1), out var old) && old.Action == 0 && old.Session == 0xBEEF &&
+              PlayerState.TryRead(PlayerState.AsForwarded(abuf.AsSpan(0, PlayerState.Size - 1)), out _),
+              "PlayerState from an older mod (no action byte) still reads");
 
         var hm = new HarvestMsg { ManagerKey = -123456, ChunkX = -3, ChunkY = 17, PersistentId = 98765, Px = 1.5f, Py = -2, Pz = 300 };
         var hb = hm.Encode();
@@ -364,6 +372,15 @@ internal static class Program
         Check(claims.Claim(1, 9, 0xA) && claims.Claim(1, 9, 0xA), "The first player to take a carrot keeps it (and may say so twice)");
         Check(!claims.Claim(1, 9, 0xB), "A second player taking the same carrot is refunded");
         Check(claims.Claim(2, 9, 0xB), "The same ID in another carrot manager is a different carrot");
+
+        var pulls = Enumerable.Range(0, 200).Select(i => new PullRec { Id = i * 7, ChunkX = (short)(i - 100), ChunkY = -3, Left = i / 200f }).ToList();
+        var pullPackets = PullWire.Encode(5, pulls);
+        var pullsBack = new List<PullRec>();
+        foreach (var p in pullPackets) if (PullWire.TryDecode(p, out var key, out var part) && key == 5) pullsBack.AddRange(part);
+        Check(pullPackets.All(p => p.Length <= LooseWire.MaxBytes) && pullsBack.Count == 200 &&
+              pullsBack.Zip(pulls).All(t => t.First.Id == t.Second.Id && t.First.ChunkX == t.Second.ChunkX &&
+                                            Math.Abs(t.First.Left - t.Second.Left) < 0.0001f),
+              "Pull progress round-trips in packets that fit");
     }
 
     private static void FieldCounts()

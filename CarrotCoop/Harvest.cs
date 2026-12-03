@@ -28,7 +28,8 @@ internal static unsafe class HarvestSync
     private static int _logBudget = 40;
 
     // Raw field offsets inside the IL2CPP Chunk object (read from the game's metadata at runtime).
-    private static int _offPersistentId = -1, _offQueryPositions = -1, _offFieldId = -1, _offRotation = -1, _offScale = -1;
+    private static int _offPersistentId = -1, _offQueryPositions = -1, _offFieldId = -1, _offRotation = -1, _offScale = -1,
+                       _offHealth = -1, _offMaxHealth = -1;
 
     private static int FieldOffset(Type t, string field)
     {
@@ -44,6 +45,8 @@ internal static unsafe class HarvestSync
         _offFieldId = FieldOffset(typeof(Chunk), "FieldId");
         _offRotation = FieldOffset(typeof(Chunk), "Rotation");
         _offScale = FieldOffset(typeof(Chunk), "Scale");
+        _offHealth = FieldOffset(typeof(Chunk), "Health");
+        _offMaxHealth = FieldOffset(typeof(Chunk), "MaxHealth");
         Plugin.Logger.LogInfo($"Chunk offsets: PersistentId=0x{_offPersistentId:X} QueryPositions=0x{_offQueryPositions:X}");
     }
 
@@ -86,6 +89,23 @@ internal static unsafe class HarvestSync
         var (sp, sn) = NativeList(chunk, _offScale);
         if (sp != IntPtr.Zero && index < sn) r.Scale = ((float*)sp)[index];
         return r;
+    }
+
+    /// <summary>A chunk's carrot health arrays (how far each carrot has been pulled), raw; n = 0 if unavailable.</summary>
+    internal static void Healths(Chunk chunk, out float* health, out float* max, out int n)
+    {
+        EnsureOffsets();
+        var (h, hn) = NativeList(chunk, _offHealth);
+        var (m, mn) = NativeList(chunk, _offMaxHealth);
+        health = (float*)h; max = (float*)m;
+        n = h == IntPtr.Zero || m == IntPtr.Zero ? 0 : Math.Min(hn, mn);
+    }
+
+    internal static void MarkDirty(CarrotManagerBurst m, Chunk chunk)
+    {
+        chunk.RenderCacheDirty = true;
+        chunk.SaveDirty = true;
+        DirtyChunks.Add((m, chunk));
     }
 
     internal static int CountIn(Chunk chunk)

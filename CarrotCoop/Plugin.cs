@@ -24,6 +24,7 @@ public class Plugin : BasePlugin
     internal static string GhostMaterialMode;
     internal static bool HarvestEnabled;
     internal static bool LooseEnabled;
+    internal static bool PullsEnabled;
     internal static bool InvitesEnabled;
     internal static bool ProtectJoinerSave;
     internal static bool RobotsEnabled;
@@ -151,6 +152,14 @@ public class Plugin : BasePlugin
         try { harmony.PatchAll(typeof(PlayerUpdatePatch)); }
         catch (Exception e) { Logger.LogError($"CarrotCoop can't hook the player update (game changed?): {e.Message}"); return; }
 
+        // Joining from the main menu runs from the game's own update (no world, so no player update yet).
+        if (InvitesEnabled && Config.Bind("Network", "MenuJoin", true,
+                "On the main menu, show friends who are hosting and join them with the join key (loads your save first).").Value)
+        {
+            try { harmony.PatchAll(typeof(MenuJoinPatch)); }
+            catch (Exception e) { Logger.LogWarning($"Joining from the main menu is off (couldn't hook the game): {e.Message}"); }
+        }
+
         if (Config.Bind("Sync", "Harvest", true, "Sync planted carrots that either player removes.").Value)
         {
             if (!compat.Ok(Compat.Harvest)) Logger.LogWarning("Harvest sync disabled (game changed).");
@@ -166,6 +175,12 @@ public class Plugin : BasePlugin
                 }
                 catch (Exception e) { Logger.LogError($"Harvest sync disabled, couldn't hook the game: {e.Message}"); }
             }
+        }
+        if (HarvestEnabled && Config.Bind("Sync", "PullProgress", true,
+                "Show carrots other players are pulling rising out of the ground as it happens (pulling together adds up).").Value)
+        {
+            try { Pulls.Register(Reliable); PullsEnabled = true; }
+            catch (Exception e) { Logger.LogError($"Pull progress sharing disabled: {e.Message}"); }
         }
         if (HarvestEnabled && Config.Bind("Sync", "LooseCarrots", true,
                 "Share dug-up carrots lying on the ground: everyone sees them, and whoever collects one takes it for everyone.").Value)
@@ -256,9 +271,11 @@ public class Plugin : BasePlugin
         MapEnabled = Config.Bind("Network", "MapMarkers", true, "Show teammates, pings and waypoints on the map.").Value && compat.Ok(Compat.MapFeature);
         var chatKey = Config.Bind("Network", "ChatKey", "F6", "Opens quick chat.").Value;
         var playersKey = Config.Bind("Network", "PlayersKey", "F9", "Opens the player list.").Value;
+        var playerModel = Config.Bind("Network", "PlayerModel", "Farmer",
+            "Your body as the other players see it: Farmer, Rabbit, Snowman or Carrot. Can also be changed in the player list (F9).");
         if (compat.Ok(Compat.SocialFeature) && Hud.Enabled)
         {
-            try { Social.SetKeys(chatKey, playersKey); Social.Register(Net, Reliable); SocialEnabled = true; }
+            try { Social.SetKeys(chatKey, playersKey); Social.SetModelSetting(playerModel); Social.Register(Net, Reliable); SocialEnabled = true; }
             catch (Exception e) { Logger.LogWarning($"Quick chat and player list disabled: {e.Message}"); }
         }
         if (Config.Bind("Network", "NoPause", true,
@@ -280,7 +297,7 @@ public class Plugin : BasePlugin
                        $"economy sync {(EconomyEnabled ? "on" : "off")}, unlock sync {(UnlocksEnabled ? "on" : "off")}");
     }
 
-    internal const string Version = "0.12.0";
+    internal const string Version = "0.13.0";
 
     /// <summary>The game's code and Unity's (the interop assemblies), as opposed to .NET, BepInEx and Harmony.</summary>
     internal static bool IsGameAssembly(System.Reflection.Assembly a)
@@ -299,6 +316,7 @@ internal static class PlayerUpdatePatch
     private static double _nextSend;
     private static uint _seq;
     private static int _lastFrame = -1;
+    internal static int LastFrame => _lastFrame;
     private static readonly System.Collections.Generic.HashSet<string> _announced = new();
     private static bool _failed;
     private static bool _harvestFailed;
@@ -371,6 +389,7 @@ internal static class PlayerUpdatePatch
                     Px = p.x, Py = p.y, Pz = p.z,
                     Vx = v.x, Vy = v.y, Vz = v.z,
                     Yaw = __instance._yaw, Pitch = __instance._pitch,
+                    Action = Plugin.SocialEnabled ? Social.MyAction : (byte)0,
                 });
             }
 
@@ -388,6 +407,12 @@ internal static class PlayerUpdatePatch
             {
                 try { HarvestSync.Tick(); }
                 catch (Exception e) { _harvestFailed = true; Plugin.Logger.LogError($"Harvest sync stopped: {e}"); Hud.Show("CarrotCoop: carrot sync stopped after an error (see log).", warn: true, seconds: 15); }
+            }
+
+            if (Plugin.PullsEnabled)
+            {
+                try { Pulls.Tick(__instance); }
+                catch (Exception e) { Plugin.PullsEnabled = false; Pulls.Stop(); Plugin.Logger.LogError($"Pull progress sharing stopped: {e}"); }
             }
 
             if (Plugin.LooseEnabled)

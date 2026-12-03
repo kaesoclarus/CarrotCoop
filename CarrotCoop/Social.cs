@@ -33,6 +33,16 @@ internal static class Social
     private static string _drawn = "";
 
     private static readonly Dictionary<uint, byte> Tools = new();
+    private static readonly Dictionary<uint, byte> Models = new();
+    private static BepInEx.Configuration.ConfigEntry<string> _modelSetting;
+    private static Model _myModel;
+    private static byte _sentModel = 255;
+
+    // What we're doing with our tool, sent with every position update so the others see it as it happens.
+    private static Tool _toolObj;
+    private static float _lastCooldown = 1f;
+    private static double _firedUntil;
+    internal static byte MyAction { get; private set; }
     private static readonly Dictionary<uint, string> Versions = new();
     private static readonly HashSet<uint> VersionWarned = new();
     private static byte _myTool = 255;
@@ -55,7 +65,13 @@ internal static class Social
 
     public static void Register(Peer net, ReliableChannel ch)
     {
-        ch.On(MsgType.PlayerLook, p => { if (p.Length >= 5) Tools[BitConverter.ToUInt32(p, 0)] = p[4]; });
+        ch.On(MsgType.PlayerLook, p =>
+        {
+            if (p.Length < 5) return;
+            uint s = BitConverter.ToUInt32(p, 0);
+            Tools[s] = p[4];
+            if (p.Length >= 6) Models[s] = p[5];
+        });
         ch.On(MsgType.Chat, OnChat);
         ch.On(MsgType.Version, p =>
         {
@@ -69,20 +85,48 @@ internal static class Social
         net.LinkSessionChanged += (l, first) =>
         {
             Channel.SendTo(l, MsgType.Version, Text(Channel.Session, Plugin.Version));
-            if (_myTool != 255) Channel.SendTo(l, MsgType.PlayerLook, Look(Channel.Session, _myTool));
+            if (_myTool != 255) Channel.SendTo(l, MsgType.PlayerLook, Look(Channel.Session, _myTool, (byte)_myModel));
             if (net.Mode == NetMode.Host)
-                foreach (var (s, t) in Tools) if (s != l.RemoteSession) Channel.SendTo(l, MsgType.PlayerLook, Look(s, t));
+                foreach (var (s, t) in Tools)
+                    if (s != l.RemoteSession) Channel.SendTo(l, MsgType.PlayerLook, Look(s, t, Models.TryGetValue(s, out var m) ? m : (byte)0));
             _versionCheckAt = Peer.Now + 8;
         };
     }
 
-    private static byte[] Look(uint session, byte tool)
+    private static byte[] Look(uint session, byte tool, byte model)
     {
-        var b = new byte[5];
+        var b = new byte[6];
         BitConverter.TryWriteBytes(b, session);
         b[4] = tool;
+        b[5] = model;
         return b;
     }
+
+    /// <summary>Which body we show to the others (Network/PlayerModel; changed from the player list too).</summary>
+    public static void SetModelSetting(BepInEx.Configuration.ConfigEntry<string> setting)
+    {
+        _modelSetting = setting;
+        if (!Enum.TryParse(setting.Value?.Trim(), true, out _myModel) || !Enum.IsDefined(typeof(Model), _myModel))
+        {
+            Plugin.Logger.LogWarning($"PlayerModel '{setting.Value}' isn't one of {string.Join(", ", Enum.GetNames(typeof(Model)))}; using Farmer.");
+            _myModel = Model.Farmer;
+        }
+    }
+
+    public static Model MyModel => _myModel;
+
+    private static void NextModel()
+    {
+        int n = Enum.GetValues(typeof(Model)).Length;
+        _myModel = (Model)(((int)_myModel + 1) % n);
+        if (_modelSetting != null) _modelSetting.Value = _myModel.ToString();
+
+    }
+
+    /// <summary>The body a player picked, as far as we know (farmer until we hear).</summary>
+    public static Model ModelOf(uint session) =>
+        session == Channel.Session ? _myModel :
+        Models.TryGetValue(session, out var m) && Enum.IsDefined(typeof(Model), m) ? (Model)m : Model.Farmer;
 
     private static byte[] Text(uint session, string s)
     {
@@ -91,6 +135,24 @@ internal static class Social
         BitConverter.TryWriteBytes(b, session);
         t.CopyTo(b, 4);
         return b;
+    }
+
+    /// <summary>Using the tool (held down) and firing (a shot just went: its cooldown started over).</summary>
+    private static byte ReadAction(double now)
+    {
+        var tool = _toolObj;
+        if (tool == null || tool.WasCollected) { _toolObj = null; return 0; }
+        try
+        {
+            byte a = 0;
+            if (tool.IsHarvesting) a |= (byte)ToolAction.Using;
+            float cd = tool.CooldownProgress;
+            if (cd < _lastCooldown - 0.3f) _firedUntil = now + 0.3; // long enough to reach the others at 20 updates a second
+            _lastCooldown = cd;
+            if (now < _firedUntil) a |= (byte)ToolAction.Fired;
+            return a;
+        }
+        catch { _toolObj = null; return 0; }
     }
 
     /// <summary>The tool a player holds, as far as we know.</summary>
@@ -106,13 +168,16 @@ internal static class Social
         {
             _nextLook = now + 0.3;
             var tool = Unlocks.CurrentTool();
+            _toolObj = tool;
             byte t = tool != null ? (byte)tool.Type : (byte)0;
-            if (t != _myTool)
+            if (t != _myTool || (byte)_myModel != _sentModel)
             {
                 _myTool = t;
-                Channel.Send(MsgType.PlayerLook, Look(Channel.Session, t));
+                _sentModel = (byte)_myModel;
+                Channel.Send(MsgType.PlayerLook, Look(Channel.Session, t, _sentModel));
             }
         }
+        MyAction = ReadAction(now);
         if (_versionCheckAt > 0 && now > _versionCheckAt)
         {
             _versionCheckAt = 0;
@@ -221,6 +286,7 @@ internal static class Social
             foreach (var s in Connection.SessionsPresent)
                 if (s != host) { uint who = s; rows.Add(($"{Connection.NameOf(s)}{Version(s)}", s, () => Point(who))); }
         }
+        rows.Add(($"Your look: {_myModel} (Enter to change)", 0, NextModel));
         if (Net.Mode == NetMode.Join && SaveGuard.Joined)
             rows.Add((SaveGuard.KeepCoopWorld ? "Next launch: keep this world as your save (Enter to change)"
                                               : "Next launch: back to your own world (Enter to change)", 0,

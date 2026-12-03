@@ -194,6 +194,33 @@ internal sealed unsafe class SteamPeer : Peer
         base.Tick(); // drops joiners that went silent
     }
 
+    /// <summary>
+    /// On the main menu: get Steam ready and keep the list of friends who are hosting up to date. Nothing else (no
+    /// packets, no "Join Game" entry for us) until a world is loaded.
+    /// </summary>
+    public void MenuTick()
+    {
+        double now = Now;
+        if (!Ready)
+        {
+            if (now < _nextInitTry) return;
+            _nextInitTry = now + 2;
+            if (!TryInit()) return;
+        }
+        if (now >= _nextFriendScan)
+        {
+            _nextFriendScan = now + 3;
+            ScanFriends(out _);
+        }
+    }
+
+    /// <summary>A join waiting for the world to load (from the command line, an invite or the menu prompt).</summary>
+    public ulong PendingJoin => _pendingJoin;
+
+    public void QueueJoin(ulong id) { if (id != _me) _pendingJoin = id; }
+
+    public string NameOf(ulong id) => FriendName(id);
+
     /// <summary>Join a friend who is hosting (Auto mode). False if someone has already joined us.</summary>
     public bool JoinFriend(ulong id)
     {

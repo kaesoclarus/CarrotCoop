@@ -101,6 +101,57 @@ internal static class LooseWire
     }
 }
 
+/// <summary>How far a planted carrot has been pulled, as one player sees it.</summary>
+internal struct PullRec
+{
+    public int Id;
+    public short ChunkX, ChunkY; // where it is, so the others find it quickly
+    public float Left;           // health left, 0..1 (1 = untouched again)
+}
+
+/// <summary>Pull progress: [int manager key][ushort n] then n x (int id, short chunk x, short chunk y, ushort left).</summary>
+internal static class PullWire
+{
+    public const int RecSize = 4 + 2 + 2 + 2;
+    private const int Header = 4 + 2;
+
+    public static List<byte[]> Encode(int key, IReadOnlyList<PullRec> recs)
+    {
+        var packets = new List<byte[]>();
+        int per = (LooseWire.MaxBytes - Header) / RecSize;
+        for (int start = 0; start < recs.Count; start += per)
+        {
+            int n = Math.Min(per, recs.Count - start);
+            using var ms = new MemoryStream(Header + n * RecSize);
+            using var w = new BinaryWriter(ms);
+            w.Write(key);
+            w.Write((ushort)n);
+            for (int i = start; i < start + n; i++)
+            {
+                var r = recs[i];
+                w.Write(r.Id); w.Write(r.ChunkX); w.Write(r.ChunkY);
+                w.Write((ushort)Math.Round(Math.Clamp(r.Left, 0f, 1f) * 65535f));
+            }
+            packets.Add(ms.ToArray());
+        }
+        return packets;
+    }
+
+    public static bool TryDecode(byte[] p, out int key, out List<PullRec> recs)
+    {
+        key = 0; recs = null;
+        if (p == null || p.Length < Header) return false;
+        using var r = new BinaryReader(new MemoryStream(p));
+        key = r.ReadInt32();
+        int n = r.ReadUInt16();
+        if (p.Length != Header + n * RecSize) return false;
+        recs = new List<PullRec>(n);
+        for (int i = 0; i < n; i++)
+            recs.Add(new PullRec { Id = r.ReadInt32(), ChunkX = r.ReadInt16(), ChunkY = r.ReadInt16(), Left = r.ReadUInt16() / 65535f });
+        return true;
+    }
+}
+
 /// <summary>
 /// The host's record of who took each shared loose carrot. Picking up is instant in every game, so two players can
 /// grab the same carrot before they hear of each other: the first one the host hears of keeps it, the other is
