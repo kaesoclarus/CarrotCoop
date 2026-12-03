@@ -251,6 +251,24 @@ internal static unsafe class HarvestSync
 
     private static readonly List<(CarrotManagerBurst, Chunk)> DirtyChunks = new();
 
+    /// <summary>
+    /// Another player picked this carrot: it just disappears here. Not RemoveCarrotAt: that's the game's own pick,
+    /// which puts the carrot in our inventory (paid twice) or, with some tools, drops it loose on the ground here
+    /// (a carrot that never goes away for us). Instead: take it out of the field and remember it's collected.
+    /// The caller flags the chunk for redrawing.
+    /// </summary>
+    private static void RemoveQuietly(CarrotManagerBurst m, Chunk chunk, int index)
+    {
+        int id = PersistentIdAt(chunk, index);
+        _applying = true;
+        try
+        {
+            chunk.RemoveAt(index);
+            m._collectedCarrots.Add(id);
+        }
+        finally { _applying = false; }
+    }
+
     // Which native call TryApply was in, for the error log (the exception's stack doesn't say).
     private static string _step = "";
     private static int _applyErrors;
@@ -314,13 +332,8 @@ internal static unsafe class HarvestSync
         if (chunk != null && index >= 0)
         {
             int removedId = PersistentIdAt(chunk, index);
-            // The game may use the tool (e.g. for harvest effects); pass ours rather than null.
-            _step = "find tool";
-            var tool = Unlocks.CurrentTool();
-            _step = tool != null ? "RemoveCarrotAt (tool set)" : "RemoveCarrotAt (no tool)";
-            _applying = true;
-            try { m.RemoveCarrotAt(chunk, index, false, tool); }
-            finally { _applying = false; }
+            _step = "RemoveQuietly";
+            RemoveQuietly(m, chunk, index);
             // RemoveCarrotAt only changes the data; the game's own callers also flag the chunk so its
             // cached draw list and save state get rebuilt. Without this the carrot stays visible.
             _step = "flag chunk";
@@ -506,9 +519,7 @@ internal static unsafe class HarvestSync
                 for (int i = 0; i < n; i++)
                     if (want.Remove(((int*)ptr)[i])) hits.Add(i);
                 if (hits.Count == 0) continue;
-                _applying = true;
-                try { for (int h = hits.Count - 1; h >= 0; h--) m.RemoveCarrotAt(chunk, hits[h], false, Unlocks.CurrentTool()); }
-                finally { _applying = false; }
+                for (int h = hits.Count - 1; h >= 0; h--) RemoveQuietly(m, chunk, hits[h]);
                 chunk.RenderCacheDirty = true;
                 chunk.SaveDirty = true;
                 DirtyChunks.Add((m, chunk));
