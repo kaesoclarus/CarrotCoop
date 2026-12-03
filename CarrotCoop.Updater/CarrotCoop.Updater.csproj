@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <AssemblyName>CarrotCoop.Updater</AssemblyName>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <GameDir>D:\SteamLibrary\steamapps\common\Quadrillion Carrots Demo</GameDir>
+    <BepInExDir>$(GameDir)\BepInEx</BepInExDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="$(BepInExDir)\core\BepInEx.Core.dll" Private="false" />
+    <Reference Include="$(BepInExDir)\core\BepInEx.Preloader.Core.dll" Private="false" />
+    <Reference Include="$(BepInExDir)\core\Mono.Cecil.dll" Private="false" />
+  </ItemGroup>
+
+  <Target Name="DeployToGame" AfterTargets="Build">
+    <!-- Warns instead of failing while the game has the DLL locked. -->
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(BepInExDir)\patchers\CarrotCoop" ContinueOnError="WarnAndContinue" Retries="0" />
+  </Target>
+
+</Project>

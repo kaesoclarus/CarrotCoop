@@ -268,6 +268,15 @@ public class Plugin : BasePlugin
                 catch (Exception e) { Logger.LogWarning($"Tutorial steps aren't shared: {e.Message}"); }
             }
         }
+        if (Config.Bind("Sync", "Achievements", true, "Share Steam achievements: when anyone gets one, everyone playing gets it too (and rake-hit progress adds up).").Value)
+        {
+            if (!compat.Ok(Compat.AchievementsFeature)) Logger.LogWarning("Achievements aren't shared (game changed).");
+            else
+            {
+                try { harmony.PatchAll(typeof(AchievementPatches)); Achievements.Register(Net, Reliable); }
+                catch (Exception e) { Logger.LogWarning($"Achievements aren't shared: {e.Message}"); }
+            }
+        }
         MapEnabled = Config.Bind("Network", "MapMarkers", true, "Show teammates, pings and waypoints on the map.").Value && compat.Ok(Compat.MapFeature);
         var chatKey = Config.Bind("Network", "ChatKey", "F6", "Opens quick chat.").Value;
         var playersKey = Config.Bind("Network", "PlayersKey", "F9", "Opens the player list.").Value;
@@ -293,11 +302,23 @@ public class Plugin : BasePlugin
             try { Pings.SetKey(pingKey); Pings.Register(Reliable); PingsEnabled = true; }
             catch (Exception e) { Logger.LogWarning($"Ping markers disabled: {e.Message}"); }
         }
+        try
+        {
+            // Left by the updater (BepInEx\patchers\CarrotCoop) when it installed a new version at this launch.
+            var updated = System.IO.Path.Combine(BepInEx.Paths.BepInExRootPath, "CarrotCoop-updated.txt");
+            if (System.IO.File.Exists(updated))
+            {
+                var parts = System.IO.File.ReadAllText(updated).Split(' ');
+                System.IO.File.Delete(updated);
+                Hud.Show($"CarrotCoop was updated{(parts.Length == 2 ? $" from {parts[0]}" : "")} to {Version}.", seconds: 45);
+            }
+        }
+        catch (Exception e) { Logger.LogWarning($"Couldn't read the update note: {e.Message}"); }
         Logger.LogInfo($"CarrotCoop {Version} ready: {Net.Status}; harvest sync {(HarvestEnabled ? "on" : "off")}, " +
                        $"economy sync {(EconomyEnabled ? "on" : "off")}, unlock sync {(UnlocksEnabled ? "on" : "off")}");
     }
 
-    internal const string Version = "0.13.0";
+    internal const string Version = "0.14.0";
 
     /// <summary>The game's code and Unity's (the interop assemblies), as opposed to .NET, BepInEx and Harmony.</summary>
     internal static bool IsGameAssembly(System.Reflection.Assembly a)
@@ -408,6 +429,8 @@ internal static class PlayerUpdatePatch
                 try { HarvestSync.Tick(); }
                 catch (Exception e) { _harvestFailed = true; Plugin.Logger.LogError($"Harvest sync stopped: {e}"); Hud.Show("CarrotCoop: carrot sync stopped after an error (see log).", warn: true, seconds: 15); }
             }
+
+            try { Achievements.Tick(); } catch { }
 
             if (Plugin.PullsEnabled)
             {

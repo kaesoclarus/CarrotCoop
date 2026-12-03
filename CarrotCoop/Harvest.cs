@@ -163,14 +163,35 @@ internal static unsafe class HarvestSync
 
     private static readonly HashSet<IntPtr> Known = new();
 
+    // Every carrot picked while playing together (here, by others, or in the host's snapshot), per manager. A world
+    // that reloads goes back to its last save, which can bring picked carrots back: they're taken out again from this.
+    private static readonly Dictionary<int, HashSet<int>> Ledger = new();
+
+    private static bool Together => Plugin.Net != null && Plugin.Net.Mode is NetMode.Host or NetMode.Join && Plugin.Net.Links.Count > 0;
+
+    private static void Note(int key, int id)
+    {
+        if (!Ledger.TryGetValue(key, out var ids)) Ledger[key] = ids = new HashSet<int>();
+        ids.Add(id);
+    }
+
     private static void Register(CarrotManagerBurst m)
     {
         if (Known.Contains(m.Pointer)) return;
         Known.Add(m.Pointer);
         int key = KeyOf(m);
         if (Managers.TryGetValue(key, out var old) && old.Pointer == m.Pointer) return;
+        bool reloaded = old != null;
         Managers[key] = m;
         Plugin.Logger.LogInfo($"Carrot manager registered: '{m.gameObject.name}' key={key}");
+        if (!reloaded) return;
+        if (!Together) { Ledger.Remove(key); return; } // playing alone: the save is the truth
+        if (Ledger.TryGetValue(key, out var picked) && picked.Count > 0)
+        {
+            if (!Bulk.TryGetValue(key, out var ids)) Bulk[key] = ids = new List<int>();
+            ids.AddRange(picked);
+            Plugin.Logger.LogInfo($"Harvest: world reloaded while playing together; taking out again {picked.Count} carrot(s) already picked this session.");
+        }
     }
 
     private static void Log(string s)
@@ -283,6 +304,7 @@ internal static unsafe class HarvestSync
             Px = pos.x, Py = pos.y, Pz = pos.z,
         };
         uint eid = Plugin.Reliable.Send(MsgType.Harvest, msg.Encode());
+        if (Together) Note(msg.ManagerKey, id);
         _sent++;
         Log($"Harvest sent #{eid}: carrot {id} chunk ({coord.x},{coord.y}) at {pos}");
     }
@@ -408,6 +430,7 @@ internal static unsafe class HarvestSync
         }
         else
         {
+            Note(h.ManagerKey, h.PersistentId);
             Vector2Int? hint = null;
             if (h.ChunkX != int.MinValue) hint = new Vector2Int(h.ChunkX, h.ChunkY);
             _step = "FindCarrot";
@@ -577,7 +600,11 @@ internal static unsafe class HarvestSync
                 ulong word = r.ReadUInt64();
                 for (int bit = 0; bit < 64; bit++)
                     if ((word & (1UL << bit)) != 0)
-                        ids.Add(chunkIndex * BitsPerChunk + wordIndex * 64 + bit);
+                    {
+                        int id = chunkIndex * BitsPerChunk + wordIndex * 64 + bit;
+                        ids.Add(id);
+                        Note(key, id);
+                    }
             }
         }
     }

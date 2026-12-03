@@ -26,6 +26,8 @@ Copy-Item (Join-Path $root 'launchers\*') $top
 Write-Host "Building CarrotCoop..."
 dotnet build (Join-Path $root 'CarrotCoop') -c Release -p:GameDir="$GameDir" | Select-String -Pattern ' error |Build succeeded'
 Copy-Item (Join-Path $root 'CarrotCoop\bin\Release\net6.0\CarrotCoop.dll') $stage
+dotnet build (Join-Path $root 'CarrotCoop.Updater') -c Release -p:GameDir="$GameDir" | Select-String -Pattern ' error |Build succeeded'
+Copy-Item (Join-Path $root 'CarrotCoop.Updater\bin\Release\net6.0\CarrotCoop.Updater.dll') $stage
 
 Write-Host "Copying BepInEx..."
 $bep = Join-Path $stage 'bepinex'
@@ -36,6 +38,7 @@ foreach ($f in 'winhttp.dll', 'doorstop_config.ini', '.doorstop_version', 'chang
 }
 Copy-Item (Join-Path $GameDir 'dotnet') $bep -Recurse
 foreach ($d in 'core', 'patchers', 'unity-libs') { Copy-Item (Join-Path $GameDir "BepInEx\$d") (Join-Path $bep 'BepInEx') -Recurse }
+Remove-Item (Join-Path $bep 'BepInEx\patchers\CarrotCoop') -Recurse -Force -ErrorAction SilentlyContinue # the installer puts the updater in
 Copy-Item (Join-Path $GameDir 'BepInEx\config\BepInEx.cfg') (Join-Path $bep 'BepInEx\config') # not our CarrotCoop settings
 (Get-Item (Join-Path $GameDir 'UnityPlayer.dll')).VersionInfo.ProductVersion | Set-Content (Join-Path $bep 'unity-version.txt')
 
@@ -53,6 +56,18 @@ Copy-Item (Join-Path $root 'CarrotCoop\README.md'), (Join-Path $root 'CarrotCoop
 Copy-Item (Join-Path $root 'LICENSE'), (Join-Path $root 'THIRD-PARTY-NOTICES.md') $stage
 Copy-Item (Join-Path $root 'licenses') $stage -Recurse
 Get-ChildItem $stage -Recurse -Filter *.pdb | Remove-Item
+
+# The small package the updater downloads: only the mod and the updater, laid out as under BepInEx.
+$upd = Join-Path $OutDir 'update'
+Remove-Item $upd -Recurse -Force -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force (Join-Path $upd 'plugins\CarrotCoop'), (Join-Path $upd 'patchers\CarrotCoop') | Out-Null
+Copy-Item (Join-Path $stage 'CarrotCoop.dll') (Join-Path $upd 'plugins\CarrotCoop')
+Copy-Item (Join-Path $stage 'CarrotCoop.Updater.dll') (Join-Path $upd 'patchers\CarrotCoop')
+$updZip = Join-Path $OutDir 'CarrotCoop-update.zip'
+Remove-Item $updZip -ErrorAction SilentlyContinue
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[IO.Compression.ZipFile]::CreateFromDirectory($upd, $updZip) # entry names as the updater expects
+Write-Host "Update package: $updZip"
 
 $zip = Join-Path $OutDir 'CarrotCoop.zip'
 Remove-Item $zip -ErrorAction SilentlyContinue

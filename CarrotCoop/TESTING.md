@@ -48,8 +48,14 @@ start from: their own save is put back automatically next time they start the ga
 - [ ] A joiner arriving late sees the host's loose carrots lying around.
 - [ ] One pulls a carrot by hand slowly: in the other game it rises out of the ground as it's pulled. Let go: it sinks
       back in both. Both pull the same carrot: it comes out faster, and only one gets it.
+- [ ] One digs with the pitchfork while the other watches: the carrots fly out of the ground in the watcher's game too,
+      and lie where they land. Rake or blow a resting carrot: it moves in both games.
 - [ ] Loose carrots lie in the same spot in both games, and vacuuming one makes it vanish in the other game at once.
 - [ ] The joiner's world shows the host's already-picked areas as empty from the start.
+
+- [ ] The host quits to the main menu and continues (or the joiner does): carrots picked before that are still gone,
+      and nobody can pick them again.
+- [ ] Sell a carrot box by throwing it into a sell point (the "carrot dunk" achievement): the other player gets it too.
 
 ## 5. Team wallet
 

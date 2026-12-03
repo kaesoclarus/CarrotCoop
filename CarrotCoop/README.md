@@ -32,7 +32,9 @@ their own copy of the game.
 
 | Pulling | A carrot someone is pulling rises out of the ground in everyone's game as it happens; two players pulling the same carrot add up |
 | Joining from the menu | While a friend is hosting, the main menu says so: **F7** loads your save and joins them. Steam's "Join Game" works from the menu too |
-| Loose carrots | Dug-up carrots lie on the ground in every game once they land; whoever collects one (player, robot or drone) takes it for everyone. If two players grab the same carrot at once, the later one gives it back |
+| Achievements | A Steam achievement anyone gets while playing together goes to everyone (each through their own game and Steam account); rake hits count for everyone's progress. A late joiner gets the ones earned so far that session |
+| Updates | When the game starts, the updater (BepInEx\patchers\CarrotCoop) checks GitHub for a newer CarrotCoop and installs it before the mod loads; a message says so in game. Offline it just starts as it is |
+| Loose carrots | Dug-up carrots fly in everyone's game as they're dug or hit, and lie on the ground in every game once they land; whoever collects one (player, robot or drone) takes it for everyone. If two players grab the same carrot at once, the later one gives it back |
 
 **Not shared:** carrots knocked out of someone's inventory (they have no ID) and partial carrot damage stay per
 player. Your collector drones are your own and work in your game.
@@ -146,6 +148,7 @@ Settings are in `<game folder>\BepInEx\config\local.carrotcoop.cfg` (created the
 | Sync | Creatures | true | Share mandragoras and explosive carrots (needs Economy) |
 | Sync | Boxes | true | Share carrot boxes (needs Economy) |
 | Sync | LooseCarrots | true | Share dug-up carrots lying on the ground (needs Harvest) |
+| Sync | Achievements | true | Share Steam achievements and rake-hit progress |
 | Sync | PullProgress | true | Show carrots others are pulling rising out of the ground (needs Harvest) |
 | Sync | ProtectJoinerSave | true | Set your own save aside when you join someone, and restore it next launch |
 

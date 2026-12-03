@@ -5,7 +5,7 @@ The description below says the mod works with the full game. Before uploading, c
 version below if that needed a new build.
 
 **Name:** CarrotCoop - Co-op Multiplayer
-**Version:** 0.13.0
+**Version:** 0.14.0
 **Category:** Gameplay (or Multiplayer, if the game page has one)
 **Summary (short description, ~250 chars):**
 Play Quadrillion Carrots together: up to 4 players over Steam. Invite friends or join from Steam. Shared harvest,
@@ -17,7 +17,7 @@ their own copy of the game.
 **Permissions (suggested):** source is MIT on GitHub; allow others to use/modify with credit. Bundled BepInEx and
 tools keep their own licences (see THIRD-PARTY-NOTICES.md).
 
-**File to upload:** `dist/CarrotCoop.zip` (main file). Mark it as the main file, version 0.13.0.
+**File to upload:** `dist/CarrotCoop.zip` (main file). Mark it as the main file, version 0.14.0.
 
 ---
 
@@ -29,7 +29,7 @@ tools keep their own licences (see THIRD-PARTY-NOTICES.md).
 Up to [b]4 players[/b] (host can allow up to 8) in the same world, over Steam. No port forwarding, no settings to edit.
 
 [size=4][b]Early version[/b][/size]
-This is version 0.13. It was made on the demo and tested there with simulated players and real two-PC sessions over Steam; works with the full game and the demo (everyone in a game needs the same one). Expect rough edges and please report bugs (with the logs, see below). Unofficial fan project, not affiliated with the game's developers.
+This is version 0.14. It was made on the demo and tested there with simulated players and real two-PC sessions over Steam; works with the full game and the demo (everyone in a game needs the same one). Expect rough edges and please report bugs (with the logs, see below). Unofficial fan project, not affiliated with the game's developers.
 
 [size=4][b]What's shared[/b][/size]
 [list]
@@ -46,7 +46,9 @@ This is version 0.13. It was made on the demo and tested there with simulated pl
 [*][b]Robots:[/b] only the host's game runs them (so they don't earn several times over); others see them follow along, and anyone can carry one.
 [*][b]Tutorial:[/b] what anyone does towards an objective counts for everyone.
 [*][b]Joining late:[/b] a joiner gets the host's whole progress.
-[*][b]Loose carrots:[/b] what anyone digs up lies on the ground for everyone, and whoever collects a carrot takes it for everyone.
+[*][b]Loose carrots:[/b] what anyone digs up flies and lands for everyone to see, and whoever collects a carrot takes it for everyone.
+[*][b]Steam achievements:[/b] when anyone gets one while playing together, everyone gets it.
+[*][b]Automatic updates:[/b] CarrotCoop checks for a newer version when the game starts and installs it.
 [/list]
 
 [size=4][b]Your save is safe[/b][/size]

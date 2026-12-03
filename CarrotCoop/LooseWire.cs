@@ -72,6 +72,31 @@ internal static class LooseWire
         return true;
     }
 
+    // Loose carrots in flight: sent ~15 times a second without guaranteed delivery (a lost one is replaced by the next).
+    // "QCL1" then a landed packet. A record with scale 0 means "gone mid-flight" (collected, or out of the world).
+    private const uint FlightMagic = 0x314C4351; // "QCL1"
+
+    public static List<byte[]> EncodeFlight(int key, IReadOnlyList<LooseRec> recs)
+    {
+        var packets = EncodeLanded(key, recs);
+        for (int i = 0; i < packets.Count; i++)
+        {
+            var b = new byte[4 + packets[i].Length];
+            BitConverter.TryWriteBytes(b.AsSpan(0, 4), FlightMagic);
+            packets[i].CopyTo(b, 4);
+            packets[i] = b;
+        }
+        return packets;
+    }
+
+    public static bool IsFlight(ReadOnlySpan<byte> b) => b.Length >= 4 + Header && BitConverter.ToUInt32(b[..4]) == FlightMagic;
+
+    public static bool TryDecodeFlight(byte[] p, out int key, out List<LooseRec> recs)
+    {
+        key = 0; recs = null;
+        return p != null && IsFlight(p) && TryDecodeLanded(p.AsSpan(4).ToArray(), out key, out recs);
+    }
+
     public static List<byte[]> EncodeIds(int key, IReadOnlyList<int> ids)
     {
         var packets = new List<byte[]>();

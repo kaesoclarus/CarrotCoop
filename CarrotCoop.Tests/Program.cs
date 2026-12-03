@@ -381,6 +381,18 @@ internal static class Program
               pullsBack.Zip(pulls).All(t => t.First.Id == t.Second.Id && t.First.ChunkX == t.Second.ChunkX &&
                                             Math.Abs(t.First.Left - t.Second.Left) < 0.0001f),
               "Pull progress round-trips in packets that fit");
+
+        var flying = Enumerable.Range(0, 70).Select(i => new LooseRec { Id = i, Field = 2, X = i, Y = 1, Z = -i, Qw = 1, Scale = i == 3 ? 0 : 1.5f }).ToList();
+        var flightPackets = LooseWire.EncodeFlight(8, flying);
+        var flyBack = new List<LooseRec>();
+        foreach (var p in flightPackets) if (LooseWire.TryDecodeFlight(p, out var key, out var part) && key == 8) flyBack.AddRange(part);
+        Check(flightPackets.All(p => LooseWire.IsFlight(p) && p.Length <= LooseWire.MaxBytes + 4) && flyBack.Count == 70 &&
+              flyBack[3].Scale == 0 && flyBack[10].Scale == 1.5f && flyBack[69].Z == -69,
+              "Carrots in flight round-trip (scale 0 = gone mid-air)");
+        var landedPacket = LooseWire.EncodeLanded(8, flying)[0];
+        Check(!LooseWire.IsFlight(landedPacket) && !LooseWire.TryDecodeFlight(landedPacket, out _, out _) &&
+              !PlayerState.TryRead(flightPackets[0], out _) && !ReliableWire.TryRead(flightPackets[0], out _),
+              "Flight packets aren't confused with other packets");
     }
 
     private static void FieldCounts()

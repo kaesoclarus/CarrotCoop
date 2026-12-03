@@ -26,7 +26,7 @@ namespace CarrotCoop;
 ///
 /// The work runs right after the carrot manager's own update, so nothing changes under the game mid-simulation.
 /// </summary>
-internal static class LooseCarrots
+internal static partial class LooseCarrots
 {
     private const double PollEvery = 0.25;
     private const float MovedSqr = 0.25f; // a carrot more than half a metre from where we last said is sent again
@@ -45,12 +45,16 @@ internal static class LooseCarrots
     /// <summary>One carrot manager's share (the game has several; IDs are per manager).</summary>
     private sealed class Share
     {
+        public int Key;
         public readonly Dictionary<int, Entry> Shared = new();
         public readonly HashSet<int> DugHere = new();
         public readonly List<LooseRec> Incoming = new();
         public readonly HashSet<int> IncomingGone = new();
         public readonly Dictionary<int, DynamicCarrot> Moving = new(); // shared carrots that are dynamic here, watched every frame
-        public double NextPoll;
+        public readonly HashSet<int> Streamed = new();    // in flight here, being shown to the others
+        public readonly HashSet<int> ForceLanded = new(); // streamed and now resting: say where, even if it's close
+        public readonly List<int> Hide = new();           // others are moving these: take our resting copy away
+        public double NextPoll, NextFlight;
     }
 
     private static readonly Dictionary<int, Share> ByKey = new();
@@ -69,7 +73,7 @@ internal static class LooseCarrots
 
     private static Share Get(int key)
     {
-        if (!ByKey.TryGetValue(key, out var s)) ByKey[key] = s = new Share();
+        if (!ByKey.TryGetValue(key, out var s)) ByKey[key] = s = new Share { Key = key };
         return s;
     }
 
@@ -110,6 +114,16 @@ internal static class LooseCarrots
         }
     }
 
+    // Every shared carrot taken while playing together, per manager. A world that reloads goes back to its last save,
+    // which can bring taken carrots back; they're taken out again from this.
+    private static readonly Dictionary<int, HashSet<int>> Ledger = new();
+
+    private static void NoteTaken(int key, IEnumerable<int> ids)
+    {
+        if (!Ledger.TryGetValue(key, out var set)) Ledger[key] = set = new HashSet<int>();
+        set.UnionWith(ids);
+    }
+
     private static void Reset()
     {
         ByKey.Clear();
@@ -119,6 +133,19 @@ internal static class LooseCarrots
         _refund = 0;
     }
 
+    /// <summary>A new world, or the same one reloaded. While playing together, what was taken stays taken.</summary>
+    private static void WorldChanged()
+    {
+        bool together = Connected && Plugin.Net.Mode != NetMode.Echo;
+        ByKey.Clear();
+        SnapshotFor.Clear();
+        _asked = false;
+        if (!together) { Reset(); Ledger.Clear(); return; }
+        int n = 0;
+        foreach (var (key, ids) in Ledger) { Get(key).IncomingGone.UnionWith(ids); n += ids.Count; }
+        if (n > 0) Plugin.Logger.LogInfo($"Loose carrots: world reloaded while playing together; {n} taken this session stay taken.");
+    }
+
     // ---- Per frame (player update) -------------------------------------------------------------------
 
     public static void Tick()
@@ -126,9 +153,10 @@ internal static class LooseCarrots
         if (_stopped) return;
         var world = Game.World;
         var ptr = world != null ? world.Pointer : IntPtr.Zero;
-        if (ptr != _world) { _world = ptr; Reset(); }
+        if (ptr != _world) { _world = ptr; WorldChanged(); }
 
         bool connected = Connected && Plugin.Net.Mode != NetMode.Echo;
+        TickFlights(connected);
         if (!connected)
         {
             if (_wasConnected) Reset(); // alone again: nothing to keep in step; start afresh with the next player
@@ -190,6 +218,12 @@ internal static class LooseCarrots
                 Poll(m, key, s);
             }
             else if (s.Moving.Count > 0) WatchMoving(key, s);
+            if (s.Hide.Count > 0) HideMoved(m, s);
+            if (Peer.Now >= s.NextFlight)
+            {
+                s.NextFlight = Peer.Now + FlightEvery;
+                SendFlights(m, key, s);
+            }
         }
         catch (Exception e) { Fail("update", e); }
     }
@@ -260,7 +294,7 @@ internal static class LooseCarrots
             if (!c.Settled) continue;
             if (s.Shared.TryGetValue(id, out var e))
             {
-                if ((c.Position - e.Pos).sqrMagnitude > MovedSqr) Out.Add(Remember(m, s, RecOf(c)).Rec);
+                if (s.ForceLanded.Remove(id) || (c.Position - e.Pos).sqrMagnitude > MovedSqr) Out.Add(Remember(m, s, RecOf(c)).Rec);
             }
             else if (host || s.DugHere.Remove(id))
             {
@@ -306,6 +340,7 @@ internal static class LooseCarrots
     private static void ReportTaken(int key, Share s, List<int> gone)
     {
         foreach (var id in gone) { s.Shared.Remove(id); s.Moving.Remove(id); }
+        NoteTaken(key, gone);
         _taken += gone.Count;
         if (IsHost)
         {
@@ -336,6 +371,7 @@ internal static class LooseCarrots
             s.Shared.Remove(id);
             s.Moving.Remove(id);
             for (int i = s.Incoming.Count - 1; i >= 0; i--) if (s.Incoming[i].Id == id) s.Incoming.RemoveAt(i);
+            EndProxy(s.Key, id);
             if (RemoveFromWorld(m, id, null)) done++;
         }
         _removed += s.IncomingGone.Count;
@@ -372,12 +408,13 @@ internal static class LooseCarrots
 
             if (lies.HasValue)
             {
-                if ((lies.Value - pos).sqrMagnitude <= MovedSqr) { Remember(m, s, r); continue; } // already here
+                if ((lies.Value - pos).sqrMagnitude <= MovedSqr) { Remember(m, s, r); EndProxy(s.Key, r.Id); continue; } // already here
                 RemoveFromWorld(m, r.Id, lies.Value);
                 moved++;
             }
             else placed++;
             Place(m, r);
+            EndProxy(s.Key, r.Id);
             var e = Remember(m, s, r);
             here.Remove(r.Id);
             e.Missing = 0;
@@ -487,6 +524,7 @@ internal static class LooseCarrots
             ids = kept;
         }
         foreach (var id in ids) s.IncomingGone.Add(id);
+        NoteTaken(key, ids);
     }
 
     private static void OnRefund(byte[] p)

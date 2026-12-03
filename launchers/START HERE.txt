@@ -1,6 +1,6 @@
 CarrotCoop: co-op for Quadrillion Carrots (up to 4 players)
 ============================================================
-Version 0.13.0, made for the full game. An unofficial fan mod.
+Version 0.14.0, made for the full game. An unofficial fan mod.
 Every player needs their own copy of Quadrillion Carrots on Steam,
 and everyone playing together needs the same CarrotCoop version.
 
@@ -34,6 +34,11 @@ IN GAME
   F9   player list: invite friends, see pings, find someone
   F8   shows who's connected, ping, and the team wallet
   F7   joins a friend who is hosting (when the green message shows)
+
+UPDATES
+  CarrotCoop updates itself: when you start the game it checks for a newer
+  version and installs it (a message says so). Everyone in a game needs the
+  same version, so just restart the game if it says versions differ.
 
 SOMETHING WRONG?
   Double-click "Collect logs". It puts a zip on your desktop: send that to

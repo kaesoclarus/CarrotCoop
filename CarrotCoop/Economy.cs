@@ -185,6 +185,9 @@ internal static class Economy
         Mine.Clear();
         _gotSnapshot = false;
         _walletSynced = false;
+        // A new world (also the same one reloaded) starts from its save: ask anew, so the host sends the big
+        // harvest/unlock snapshots again instead of treating this as a repeat of a request it already answered.
+        _helloNonce++;
         Plugin.Logger.LogInfo($"Economy: found Inventory on '{inv.gameObject.name}' (coins={inv.Coins.Value}).");
         return true;
     }

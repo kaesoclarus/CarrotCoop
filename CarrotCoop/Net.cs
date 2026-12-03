@@ -311,6 +311,7 @@ internal abstract class Peer : IDisposable
     private readonly List<BoxPose> _boxBuf = new();
     /// <summary>Creature positions received and not handled yet, with who sent them (main thread).</summary>
     public readonly Queue<(Link From, ObjectPose Pose)> CreaturePoses = new();
+    public readonly Queue<(Link From, byte[] Data)> LooseFlights = new();
     private readonly List<ObjectPose> _creatureBuf = new();
     /// <summary>Set when packets from an incompatible CarrotCoop version arrive.</summary>
     public bool ForeignVersionSeen;
@@ -537,6 +538,14 @@ internal abstract class Peer : IDisposable
             if (BoxPose.TryDecode(span, _boxBuf))
                 foreach (var p in _boxBuf) BoxPoses.Enqueue((l, p));
             while (BoxPoses.Count > 1024) BoxPoses.Dequeue();
+        }
+        else if (LooseWire.IsFlight(span))
+        {
+            var l = Find(key);
+            if (l == null) return;
+            l.LastReceive = time;
+            LooseFlights.Enqueue((l, data));
+            while (LooseFlights.Count > 256) LooseFlights.Dequeue();
         }
         else if (span.Length == 12 && BinaryPrimitives.ReadUInt32LittleEndian(span) == PingMagic)
         {

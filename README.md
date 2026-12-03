@@ -32,9 +32,11 @@ settings to edit.
 - **Carrot boxes:** everyone sees, carries, throws, pushes and sells the same boxes.
 - **Explosions:** another player's explosive carrot throws you about if you're close, as it would alone.
 
-- **Loose carrots:** what anyone digs up lies on the ground for everyone; whoever collects a carrot takes it for
-  everyone (one digs with the pitchfork, another vacuums up behind). Carrots knocked out of someone's inventory stay
-  theirs.
+- **Loose carrots:** what anyone digs up lies on the ground for everyone, and you see them fly as they're dug or hit;
+  whoever collects a carrot takes it for everyone (one digs with the pitchfork, another vacuums up behind). Carrots
+  knocked out of someone's inventory stay theirs. If a game reloads its world, carrots already picked stay picked.
+- **Steam achievements:** when anyone gets one while playing together, everyone gets it; rake-hit progress adds up.
+- **Automatic updates:** when the game starts, CarrotCoop checks GitHub and installs a newer version by itself.
 
 ## Install
 

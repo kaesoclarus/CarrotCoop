@@ -92,6 +92,11 @@ try {
         & (Join-Path $root 'Setup-Interop.ps1') -GameDir $GameDir -BepInExSource (Join-Path $root 'bepinex') -PluginDll $plugin
     }
 
+    # The updater: checks for a newer CarrotCoop each time the game starts (Updates/AutoUpdate in its config).
+    $patchers = Join-Path $bep 'patchers\CarrotCoop'
+    New-Item -ItemType Directory -Force $patchers | Out-Null
+    Copy-Item (Join-Path $root 'CarrotCoop.Updater.dll') $patchers -Force
+
     Say "`nDone! CarrotCoop is installed." 'Green'
     Say "Start the game from Steam as usual. Friends with CarrotCoop can join you from their Steam friends list,"
     Say "and you can join theirs. See 'START HERE.txt' for how to play."

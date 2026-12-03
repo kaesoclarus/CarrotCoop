@@ -52,6 +52,7 @@ internal enum MsgType : byte
     LooseRefund = 42,   // host -> joiner: you also took carrots someone else got first, give that many back
     LooseSync = 43,     // joiner -> host: send me the loose carrots lying in your world
     PullProgress = 44,  // how far planted carrots near a player have been pulled (relayed)
+    Achievement = 45,   // a Steam achievement someone got, or progress towards one (relayed)
 }
 
 /// <summary>Wire format for reliable messages and their acknowledgements.</summary>
@@ -177,7 +178,7 @@ internal sealed class ReliableChannel
     /// <summary>Shared game events: the host passes these on from one joiner to all the others.</summary>
     public static bool IsRelayed(MsgType t) =>
         t is MsgType.Harvest or MsgType.UpgradeLevel or MsgType.Unlock or MsgType.PlayerInfo or MsgType.Ping
-            or MsgType.WorldPart or MsgType.PlayerLook or MsgType.Chat or MsgType.TutorialRecord or MsgType.PullProgress;
+            or MsgType.WorldPart or MsgType.PlayerLook or MsgType.Chat or MsgType.TutorialRecord or MsgType.PullProgress or MsgType.Achievement;
 
     public int PendingCount => _net.Links.Sum(l => l.Unacked.Count);
     public int PendingTo(Link l) => l.Unacked.Count;
