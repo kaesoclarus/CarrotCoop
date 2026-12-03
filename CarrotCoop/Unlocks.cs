@@ -95,7 +95,15 @@ internal static class Unlocks
         Add<Gate>(2, "gate", g => g.IsUnlocked, g => g.Unlock());
         Add<Zone>(3, "zone", z => z.IsUnlocked, z => z.Unlock());
         Add<Field>(4, "field", f => f.IsUnlocked, f => f.Unlock());
-        Add<Teleport>(5, "teleport", t => t._isUnlocked, t => t.Unlock());
+        // Stone teleports open by themselves once their stones are lit (shared below); this catches up one that opened
+        // in another game: the flag, then the blockers, as Teleport.CompleteUnlock does.
+        Add<Teleport>(5, "teleport", t => t._isUnlocked, t =>
+        {
+            t._isUnlocked = true;
+            t.SetBlocker(t.IsBlocked);
+            var to = t.Target;
+            if (to != null) to.SetBlocker(to.IsBlocked);
+        });
         Add<TeleportPurchasable>(6, "teleport-purchase", t => t._isPurchased, t => t.Purchase());
         Add<ToolPurchaseSlot>(7, "tool-slot", t => t._isPurchased, t => t.SetPurchased());
         Add<Robot>(8, "robot", r => r.IsPurchased, r => r.Purchase());

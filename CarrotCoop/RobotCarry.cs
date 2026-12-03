@@ -112,8 +112,25 @@ internal static class RobotCarry
     private static void Release(int id, (uint Session, Transform Hand) h, Vector3 pos, Quaternion rot)
     {
         Held.Remove(id);
-        Robots.Find(id)?.ReleaseCarry(pos, rot);
+        Robots.Find(id)?.ReleaseCarry(pos, rot, PlatformAt(pos));
         if (h.Hand) UnityEngine.Object.Destroy(h.Hand.gameObject);
+    }
+
+    /// <summary>The robot platform it was set down on, if any: what's under that spot, as the game's placement ray finds it.</summary>
+    private static RobotPlatform PlatformAt(Vector3 pos)
+    {
+        try
+        {
+            foreach (var hit in Physics.RaycastAll(pos + Vector3.up, Vector3.down, 2f, ~0, QueryTriggerInteraction.Ignore))
+            {
+                var c = hit.collider;
+                if (c == null) continue;
+                var p = c.GetComponent<RobotPlatform>() ?? c.GetComponentInParent<RobotPlatform>();
+                if (p != null && p.isActiveAndEnabled) return p;
+            }
+        }
+        catch { }
+        return null;
     }
 
     private static void OnDeny(byte[] p)

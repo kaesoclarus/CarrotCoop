@@ -326,8 +326,7 @@ internal static class Creatures
             // The bang, and it throws us about if we're close, as alone (the game checks the distance, and we drop
             // carrots as alone). What it digs up happened in the other game.
             var at = new Vector3(m.X, m.Y, m.Z);
-            try { Game.World.PlayVfx(c.X._explosionParticles, at); } catch { }
-            try { Game.Audio.PlayExplosionAt(at); } catch { }
+            try { Game.World.PlayExplosionVfx(at, c.X._explosionRadius); } catch { } // the game's bang: effect and sound
             try { c.X.PushPlayer(at); } catch (Exception e) { Log($"Creatures: couldn't throw you about ({e.Message})."); }
         }
         RemoveForGood(c);
