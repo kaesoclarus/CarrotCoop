@@ -68,6 +68,9 @@ internal static class Ghosts
         return All.TryGetValue(session, out var g) && g.TryPose(out position, out rotation);
     }
 
+    /// <summary>A player's ghost object (for things that need to point at them, like an angry robot), if it's showing.</summary>
+    public static Transform RootOf(uint session) => All.TryGetValue(session, out var g) ? g.Root : null;
+
     public static void Remove(uint session)
     {
         if (All.Remove(session, out var g)) g.Destroy();
@@ -90,6 +93,7 @@ internal sealed class Ghost
     private double _lastRecv = -999;
 
     private GameObject _root;
+    public Transform Root => _root ? _root.transform : null;
     private Figure _figure;
     private Vector3 _lastPos;
     private float _speed;

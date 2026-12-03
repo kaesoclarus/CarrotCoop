@@ -13,6 +13,10 @@ namespace CarrotCoop;
 /// they're switched off (no thinking, moving, plucking or selling) and become puppets that follow the host's robots,
 /// whose positions the host sends ~5 times a second. What the host's robots pluck is shared like any harvest, and
 /// what they sell arrives through the team wallet.
+///
+/// Puppets stay switched on (so they can be looked at and used: name, price and "pet" show as usual), only their
+/// thinking is skipped (RobotPatches). Petting or waking one is passed to the host, whose robot reacts for everyone;
+/// whether a robot is asleep or angry comes back with its position.
 /// </summary>
 internal static class Robots
 {
@@ -43,6 +47,41 @@ internal static class Robots
     private static readonly List<ObjectPose> Outgoing = new();
     private static double _appliedPosesTime;
     private static int _logBudget = 20;
+
+    // Pose flags (byte): 1 active, 2 digging, 4 asleep, 8 angry, 16 owned.
+    private const byte FActive = 1, FDigging = 2, FSleeping = 4, FAngry = 8, FOwned = 16;
+
+    /// <summary>Joiner: robots here are puppets of the host's (their own thinking is skipped).</summary>
+    internal static bool PuppetsHere => Plugin.RobotsEnabled && Plugin.Net.Mode == NetMode.Join;
+
+    public static void Register(ReliableChannel ch) => ch.On(MsgType.RobotInteract, p =>
+    {
+        var from = ch.From;
+        if (Plugin.Net.Mode != NetMode.Host || from == null) return;
+        int id = unchecked((int)CreatureWire.Decode(p).Value);
+        var r = Find(id);
+        if (r == null) return;
+        try
+        {
+            if (!r.IsPurchased && !r.IsSleeping) return; // buying goes through unlocks and the wallet
+            var who = Ghosts.RootOf(from.RemoteSession);
+            if (who == null) { r.PlayPetAnimation(); return; }
+            if (!r.CanInteract(who.gameObject)) return;
+            r.Interact(new InteractionData(who.gameObject, default));
+            if (_logBudget-- > 0) Plugin.Logger.LogInfo($"Robots: {Connection.NameOf(from.RemoteSession)} used '{r.gameObject.name}'.");
+        }
+        catch (Exception e) { if (_logBudget-- > 0) Plugin.Logger.LogWarning($"Robots: couldn't pass on a pet: {e.Message}"); }
+    });
+
+    /// <summary>Joiner: we used a robot (the game's own Interact runs here too, for the reaction). Tell the host.</summary>
+    internal static void Interacted(Robot r)
+    {
+        if (!PuppetsHere || r == null) return;
+        if (!r.IsPurchased && !r.IsSleeping) return; // a purchase: unlock sync and the wallet carry it
+        int id = IdOf(r);
+        if (id == 0) { Scan(); id = IdOf(r); }
+        if (id != 0) Plugin.Reliable.Send(MsgType.RobotInteract, CreatureWire.Encode("", unchecked((uint)id)));
+    }
 
     public static string StatusLine()
     {
@@ -123,11 +162,14 @@ internal static class Robots
         foreach (var e in All.Values)
         {
             var r = e.Robot;
-            if (r == null || r.WasCollected || !r || !r.IsPurchased) continue;
+            if (r == null || r.WasCollected || !r || !(r.IsPurchased || r.IsSleeping)) continue;
             var t = r.transform;
             var p = t.position;
-            byte flags = (byte)(r.gameObject.activeSelf ? 1 : 0);
-            if (IsDigging(r)) flags |= 2;
+            byte flags = (byte)(r.gameObject.activeSelf ? FActive : 0);
+            if (IsDigging(r)) flags |= FDigging;
+            if (r.IsSleeping) flags |= FSleeping;
+            if (r.IsAngry) flags |= FAngry;
+            if (r.IsPurchased) flags |= FOwned;
             Outgoing.Add(new ObjectPose { Id = e.Id, X = p.x, Y = p.y, Z = p.z, Yaw = t.eulerAngles.y, Flags = flags });
         }
         if (Outgoing.Count > 0) Plugin.Net.Broadcast(ObjectPose.Encode(Outgoing));
@@ -155,8 +197,9 @@ internal static class Robots
                 bool firstFix = !e.HasTarget;
                 e.Target = new Vector3(p.X, p.Y, p.Z);
                 e.TargetYaw = p.Yaw;
-                e.Digging = (p.Flags & 2) != 0;
+                e.Digging = (p.Flags & FDigging) != 0;
                 e.HasTarget = true;
+                SyncState(e, p.Flags);
                 if (firstFix && e.Robot) e.Robot.transform.SetPositionAndRotation(e.Target, Quaternion.Euler(0, p.Yaw, 0));
             }
         }
@@ -256,16 +299,37 @@ internal static class Robots
 
     private static int _wheelLogged;
 
+    /// <summary>Joiner: asleep / angry as the host's robot is (what its name and "pet" prompt show).</summary>
+    private static void SyncState(Entry e, byte flags)
+    {
+        var r = e.Robot;
+        if (r == null || r.WasCollected || !r) return;
+        try
+        {
+            bool sleeping = (flags & FSleeping) != 0, angry = (flags & FAngry) != 0;
+            if (r.IsSleeping != sleeping) r.IsSleeping = sleeping;
+            if (r.IsAngry != angry) r.IsAngry = angry;
+        }
+        catch (Exception ex) { if (_logBudget-- > 0) Plugin.Logger.LogWarning($"Robots: couldn't copy a robot's mood: {ex.Message}"); }
+    }
+
+    /// <summary>Puppet frame: only what the robot's own Update does for looks (face going back after a pet).</summary>
+    internal static void PuppetFrame(Robot r)
+    {
+        try { r.UpdateTemporaryExpression(Time.deltaTime); } catch { }
+    }
+
     private static void MakePuppet(Entry e)
     {
         e.Puppet = true;
         var r = e.Robot;
         try
         {
-            // The NavMesh agent would fight our positioning; the Robot component is what thinks, plucks and sells.
+            // The NavMesh agent would fight our positioning. The Robot component stays on (so it can be looked at and
+            // used) but its thinking, plucking and selling is skipped (RobotPatches).
             var agent = r.Agent;
             if (agent != null) agent.enabled = false;
-            r.enabled = false;
+            if (!r.enabled) r.enabled = true;
             if (_logBudget-- > 0) Plugin.Logger.LogInfo($"Robots: '{r.gameObject.name}' follows the host's robot here.");
         }
         catch (Exception ex) { Plugin.Logger.LogWarning($"Robots: couldn't switch off '{r.gameObject.name}': {ex.Message}"); }
@@ -286,5 +350,27 @@ internal static class Robots
             foreach (char c in s) { h ^= c; h *= 16777619; }
             return (int)h;
         }
+    }
+}
+
+[HarmonyLib.HarmonyPatch]
+internal static class RobotPatches
+{
+    [HarmonyLib.HarmonyPrefix, HarmonyLib.HarmonyPatch(typeof(Robot), "Update")]
+    private static bool BeforeUpdate(Robot __instance)
+    {
+        if (!Robots.PuppetsHere) return true;
+        Robots.PuppetFrame(__instance);
+        return false;
+    }
+
+    [HarmonyLib.HarmonyPrefix, HarmonyLib.HarmonyPatch(typeof(Robot), "LateUpdate")]
+    private static bool BeforeLateUpdate() => !Robots.PuppetsHere;
+
+    [HarmonyLib.HarmonyPrefix, HarmonyLib.HarmonyPatch(typeof(Robot), nameof(Robot.Interact))]
+    private static void BeforeInteract(Robot __instance)
+    {
+        try { Robots.Interacted(__instance); }
+        catch (System.Exception e) { Plugin.Logger.LogWarning($"Robots: {e.Message}"); }
     }
 }

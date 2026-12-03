@@ -33,6 +33,7 @@ internal static class MenuJoin
         try
         {
             steam.MenuTick();
+            HostLeave.MenuTick();
             if (!steam.IsReady) return;
 
             double now = Peer.Now;

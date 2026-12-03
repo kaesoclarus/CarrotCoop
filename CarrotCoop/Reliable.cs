@@ -53,6 +53,10 @@ internal enum MsgType : byte
     LooseSync = 43,     // joiner -> host: send me the loose carrots lying in your world
     PullProgress = 44,  // how far planted carrots near a player have been pulled (relayed)
     Achievement = 45,   // a Steam achievement someone got, or progress towards one (relayed)
+    ReplantRequest = 46, // joiner -> host: I pulled the replant lever
+    Replanted = 47,     // host -> everyone: these carrots were planted again (and who pulled the lever)
+    InventoryReport = 48, // joiner -> host: carrots I carry, per field (so the lever doesn't think they're lost)
+    RobotInteract = 49, // joiner -> host: I petted / woke this robot
 }
 
 /// <summary>Wire format for reliable messages and their acknowledgements.</summary>

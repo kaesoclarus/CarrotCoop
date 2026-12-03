@@ -8,7 +8,7 @@ internal static partial class Compat
                           BoxesFeature = "Boxes", NoPauseFeature = "NoPause", CreaturesFeature = "Creatures",
                           FieldsFeature = "Fields", WorldPartsFeature = "WorldParts", RobotCarryFeature = "RobotCarry",
                           MapFeature = "Map", SocialFeature = "Social", TutorialFeature = "Tutorial",
-                          LooseFeature = "LooseCarrots", AchievementsFeature = "Achievements";
+                          LooseFeature = "LooseCarrots", AchievementsFeature = "Achievements", ReplantFeature = "Replant";
 
     /// <summary>Which feature a (top-level) class of the mod belongs to.</summary>
     internal static string FeatureOfClass(string name) => name switch
@@ -18,8 +18,8 @@ internal static partial class Compat
         "Unlocks" => Unlocks,
         "Ghost" or "Figure" => Ghost,
         "Hud" or "HudView" or "NameTag" or "StatusPanel" => HudFeature,
-        "Invites" or "MenuJoin" or "MenuJoinPatch" => Invites,
-        "Robots" => RobotsFeature,
+        "Invites" or "MenuJoin" or "MenuJoinPatch" or "HostLeave" or "HostLeavePatches" or "HostQuitPatch" => Invites,
+        "Robots" or "RobotPatches" => RobotsFeature,
         "Boxes" or "BoxPatches" => BoxesFeature,
         "Creatures" => CreaturesFeature,
         "Fields" => FieldsFeature,
@@ -32,6 +32,7 @@ internal static partial class Compat
         "Pings" => PingsFeature,
         "LooseCarrots" => LooseFeature,
         "Achievements" or "AchievementPatches" => AchievementsFeature,
+        "Replant" or "ReplantPatches" => ReplantFeature,
         _ => Core,
     };
 }

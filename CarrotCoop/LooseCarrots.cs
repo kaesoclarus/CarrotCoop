@@ -454,6 +454,23 @@ internal static partial class LooseCarrots
     }
 
     /// <summary>Take a loose carrot out of this game quietly (another player has it).</summary>
+    /// <summary>The replant lever planted this carrot again: any loose copy of it goes, and it's no longer "taken".</summary>
+    internal static void Replanted(CarrotManagerBurst m, int key, int id)
+    {
+        if (ByKey.TryGetValue(key, out var s)) { s.Shared.Remove(id); s.Moving.Remove(id); s.Streamed.Remove(id); }
+        if (Ledger.TryGetValue(key, out var taken)) taken.Remove(id);
+        EndProxy(key, id);
+        RemoveFromWorld(m, id, null);
+    }
+
+    /// <summary>Loose carrots lying in this game (for the lever's message on a joiner's side).</summary>
+    internal static int CountLying()
+    {
+        int n = 0;
+        foreach (var s in ByKey.Values) n += s.Shared.Count;
+        return n;
+    }
+
     private static bool RemoveFromWorld(CarrotManagerBurst m, int id, Vector3? near)
     {
         bool found = false;

@@ -175,6 +175,12 @@ internal static unsafe class HarvestSync
         ids.Add(id);
     }
 
+    /// <summary>These carrots were planted again (the replant lever): no longer picked.</summary>
+    internal static void Unpicked(int key, IEnumerable<int> ids)
+    {
+        if (Ledger.TryGetValue(key, out var set)) set.ExceptWith(ids);
+    }
+
     private static void Register(CarrotManagerBurst m)
     {
         if (Known.Contains(m.Pointer)) return;

@@ -11,9 +11,12 @@ internal enum Emote : byte { None = 0, Wave = 1, Cheer = 2, Point = 3, Dance = 4
 /// <summary>The body a player picks for the others to see (Network/PlayerModel, or the player list).</summary>
 internal enum Model : byte { Farmer = 0, Rabbit = 1, Snowman = 2, Carrot = 3 }
 
-/// <summary>What a player is doing with their tool right now (sent with every position update).</summary>
+/// <summary>
+/// What a player is doing right now (sent with every position update): with their tool, and with their body.
+/// Mods before 0.15 only send the first two.
+/// </summary>
 [Flags]
-internal enum ToolAction : byte { None = 0, Using = 1, Fired = 2 }
+internal enum ToolAction : byte { None = 0, Using = 1, Fired = 2, Crouched = 4, Sprinting = 8, Airborne = 16 }
 
 /// <summary>
 /// Another player's body, put together from simple shapes (none of the game's own characters), in the player's colour:
@@ -35,6 +38,8 @@ internal sealed class Figure
     private float _spread = 6f;     // arms held out this far from the sides
     private float _pitchScale = 1f; // how much the head follows the look up and down
     private bool _hops, _waddles;
+    private float _legLen;          // hip to sole (0 = no legs: crouching squashes instead)
+    private float _crouch, _sprint, _air;
 
     private GameObject _tool;
     private ToolType _toolType = ToolType.Hands;
@@ -77,6 +82,7 @@ internal sealed class Figure
 
         Shape(PrimitiveType.Capsule, _body, new Vector3(0, 1.05f, 0), new Vector3(0.46f, 0.36f, 0.32f), _color);      // shirt
         Shape(PrimitiveType.Cube, _body, new Vector3(0, 0.82f, 0), new Vector3(0.36f, 0.18f, 0.26f), dark);           // trousers
+        _legLen = 0.8f;
         _legL = Limb(_body, new Vector3(-0.12f, 0.8f, 0), 0.4f, 0.15f, dark);
         _legR = Limb(_body, new Vector3(0.12f, 0.8f, 0), 0.4f, 0.15f, dark);
         _armL = Limb(_body, new Vector3(-0.31f, 1.3f, 0), 0.3f, 0.12f, _color);
@@ -109,6 +115,7 @@ internal sealed class Figure
         Shape(PrimitiveType.Sphere, _body, new Vector3(0, 0.6f, -0.24f), Vector3.one * 0.2f, belly);                  // tail
         Shape(PrimitiveType.Cylinder, _body, new Vector3(0, 1.1f, 0), new Vector3(0.38f, 0.045f, 0.38f), _color);     // scarf
         Shape(PrimitiveType.Cube, _body, new Vector3(0.1f, 0.98f, 0.17f), new Vector3(0.09f, 0.22f, 0.03f), _color);
+        _legLen = 0.45f;
         _legL = Limb(_body, new Vector3(-0.14f, 0.45f, 0), 0.2f, 0.17f, fur);
         _legR = Limb(_body, new Vector3(0.14f, 0.45f, 0), 0.2f, 0.17f, fur);
         Shape(PrimitiveType.Sphere, _legL, new Vector3(0, -0.41f, 0.09f), new Vector3(0.15f, 0.08f, 0.28f), fur);    // big feet
@@ -193,6 +200,7 @@ internal sealed class Figure
         Shape(PrimitiveType.Cylinder, _body, new Vector3(0, 0.85f, 0), new Vector3(0.58f, 0.012f, 0.58f), ridge);
         Shape(PrimitiveType.Cylinder, _body, new Vector3(0, 0.62f, 0), new Vector3(0.43f, 0.012f, 0.43f), ridge);
         Shape(PrimitiveType.Cylinder, _body, new Vector3(0, 1.05f, 0), new Vector3(0.64f, 0.05f, 0.64f), _color);     // belt
+        _legLen = 0.5f;
         _legL = Limb(_body, new Vector3(-0.12f, 0.5f, 0), 0.22f, 0.1f, orange);
         _legR = Limb(_body, new Vector3(0.12f, 0.5f, 0), 0.22f, 0.1f, orange);
         Shape(PrimitiveType.Sphere, _legL, new Vector3(0, -0.44f, 0.05f), new Vector3(0.14f, 0.08f, 0.22f), leaf);
@@ -236,6 +244,20 @@ internal sealed class Figure
         return p;
     }
 
+    /// <summary>What our own body is doing, for the others' copies of it (ToolAction body flags).</summary>
+    public static byte BodyFlags(PlayerCharacter p)
+    {
+        byte a = 0;
+        try
+        {
+            if (p.IsCrouched()) a |= (byte)ToolAction.Crouched;
+            if (p.IsSprinting()) a |= (byte)ToolAction.Sprinting;
+            if (!p.IsGrounded() && !p.IsSwimming()) a |= (byte)ToolAction.Airborne;
+        }
+        catch { }
+        return a;
+    }
+
     public void Play(Emote e)
     {
         _emote = e;
@@ -248,23 +270,50 @@ internal sealed class Figure
     {
         if (_body == null) return;
         float dt = Time.deltaTime;
-        _moving = Mathf.Lerp(_moving, Mathf.Clamp01(speed / 4f), 1f - Mathf.Exp(-10f * dt));
-        _stride += Mathf.Min(speed, 12f) * 2.2f * dt;
-        float swing = Mathf.Sin(_stride) * 42f * _moving;
+        float ease = 1f - Mathf.Exp(-10f * dt);
+        _crouch = Mathf.Lerp(_crouch, (action & (byte)ToolAction.Crouched) != 0 ? 1f : 0f, ease);
+        _sprint = Mathf.Lerp(_sprint, (action & (byte)ToolAction.Sprinting) != 0 && speed > 1f ? 1f : 0f, ease);
+        _air = Mathf.Lerp(_air, (action & (byte)ToolAction.Airborne) != 0 ? 1f : 0f, 1f - Mathf.Exp(-14f * dt));
+        _moving = Mathf.Lerp(_moving, Mathf.Clamp01(speed / 3f), ease);
+        // Steps: longer and quicker when running, short and shuffling when crouched. The legs don't swing in the air.
+        float strideLen = Mathf.Lerp(1f, 0.7f, _crouch);
+        _stride += Mathf.Min(speed, 12f) * 2.4f / strideLen * dt * (1f - _air * 0.8f);
+        float reach = Mathf.Lerp(Mathf.Lerp(38f, 55f, _sprint), 22f, _crouch) * (1f - _air);
+        float swing = Mathf.Sin(_stride) * reach * _moving;
         float bob, roll = 0;
         if (_hops)
         {
             float hop = Mathf.Sin(_stride * 0.5f);
-            bob = Mathf.Abs(hop) * 0.22f * _moving;
+            bob = Mathf.Abs(hop) * Mathf.Lerp(0.22f, 0.32f, _sprint) * (1f - _crouch * 0.6f) * _moving;
             _legL.localRotation = _legR.localRotation = Quaternion.Euler(-Mathf.Abs(hop) * 35f * _moving, 0, 0);
         }
         else
         {
-            bob = Mathf.Abs(Mathf.Cos(_stride)) * 0.04f * _moving;
+            // Up on each step (twice a stride), more so running.
+            bob = Mathf.Abs(Mathf.Cos(_stride)) * Mathf.Lerp(0.045f, 0.09f, _sprint) * (1f - _crouch * 0.5f) * _moving;
             _legL.localRotation = Quaternion.Euler(swing, 0, 0);
             _legR.localRotation = Quaternion.Euler(-swing, 0, 0);
         }
         if (_waddles) roll = Mathf.Sin(_stride) * 8f * _moving;
+        // Swaying from side to side with each step.
+        roll += Mathf.Sin(_stride) * 3f * _moving * (1f - _crouch * 0.5f);
+
+        // Crouched: knees forward and the body down, so the feet stay on the ground; leaning forward over them.
+        // (A body without legs squashes down instead.) In the air the legs tuck up.
+        float drop = 0, squash = 1f;
+        float bend = Mathf.Max(_crouch * 55f, _air * 40f);
+        if (_legLen > 0)
+        {
+            if (bend > 0.1f)
+            {
+                var knees = Quaternion.Euler(-bend, 0, 0);
+                _legL.localRotation = knees * _legL.localRotation;
+                _legR.localRotation = knees * _legR.localRotation;
+            }
+            drop = _legLen * (1f - Mathf.Cos(_crouch * 55f * Mathf.Deg2Rad));
+        }
+        else squash = 1f - 0.22f * _crouch;
+        float forward = _crouch * 16f + _sprint * 10f * _moving;
 
         // Using the tool: eased in and out, so a quick tap still shows.
         bool using_ = (action & (byte)ToolAction.Using) != 0;
@@ -276,9 +325,13 @@ internal sealed class Figure
         _recoil = Mathf.MoveTowards(_recoil, 0f, dt * 4f);
 
         bool holding = _tool != null;
-        var armL = Quaternion.Euler(-swing * 0.8f, 0, -_spread);
+        // Arms swing against the legs (bent and pumping when running; out for balance in the air).
+        float armSwing = Mathf.Lerp(0.8f, 1.3f, _sprint);
+        float armBend = -_sprint * 25f * _moving - _crouch * 20f;
+        float armOut = _air * 30f;
+        var armL = Quaternion.Euler(-swing * armSwing + armBend, 0, -_spread - armOut);
         // With a tool in hand the right arm holds it up front and follows the look.
-        var armR = holding ? Quaternion.Euler(-55f + pitch * 0.6f + swing * 0.1f, 0, 4) : Quaternion.Euler(swing * 0.8f, 0, _spread);
+        var armR = holding ? Quaternion.Euler(-55f + pitch * 0.6f + swing * 0.1f, 0, 4) : Quaternion.Euler(swing * armSwing + armBend, 0, _spread + armOut);
         float lean = 0, turn = 0, nod = 0;
 
         if (_use > 0.001f)
@@ -353,8 +406,9 @@ internal sealed class Figure
 
         _armL.localRotation = armL;
         _armR.localRotation = armR;
-        _body.localPosition = new Vector3(0, bob, 0);
-        _body.localRotation = Quaternion.Euler(lean, turn, roll);
+        _body.localPosition = new Vector3(0, bob - drop, 0);
+        _body.localRotation = Quaternion.Euler(lean + forward, turn, roll);
+        _body.localScale = new Vector3(1f + (1f - squash) * 0.5f, squash, 1f + (1f - squash) * 0.5f);
         Head.localRotation = Quaternion.Euler(Mathf.Clamp(pitch * _pitchScale, -60, 60) + nod, 0, 0);
         if (tool != _toolType || (_tool == null && tool != ToolType.Hands && Peer.Now >= _toolRetry)) SetTool(tool);
     }

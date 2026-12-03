@@ -36,6 +36,7 @@ public class Plugin : BasePlugin
     internal static bool RobotCarryEnabled;
     internal static bool MapEnabled;
     internal static bool SocialEnabled;
+    internal static bool ReplantEnabled;
     internal static bool NoPauseEnabled;
     internal static bool PingsEnabled;
 
@@ -160,6 +161,15 @@ public class Plugin : BasePlugin
             catch (Exception e) { Logger.LogWarning($"Joining from the main menu is off (couldn't hook the game): {e.Message}"); }
         }
 
+        HostLeave.Enabled = Config.Bind("Network", "LeaveWhenHostLeaves", true,
+            "When the host quits (or is gone for HostSilentSeconds), everyone else goes back to the main menu.").Value;
+        HostLeave.SilentSeconds = Math.Max(10, Config.Bind("Network", "HostSilentSeconds", 45,
+            "How long without hearing from the host before giving up on them (LeaveWhenHostLeaves).").Value);
+        try { harmony.PatchAll(typeof(HostLeavePatches)); }
+        catch (Exception e) { Logger.LogWarning($"Hosts can't tell the others they're leaving (couldn't hook the game): {e.Message}"); }
+        try { harmony.PatchAll(typeof(HostQuitPatch)); }
+        catch (Exception e) { Logger.LogWarning($"Closing the game won't tell the others (they'll notice after {HostLeave.SilentSeconds:0} s): {e.Message}"); }
+
         if (Config.Bind("Sync", "Harvest", true, "Sync planted carrots that either player removes.").Value)
         {
             if (!compat.Ok(Compat.Harvest)) Logger.LogWarning("Harvest sync disabled (game changed).");
@@ -223,7 +233,12 @@ public class Plugin : BasePlugin
                 "Only the host's game runs robots; other players see them follow the host's (otherwise every game's " +
                 "copy of a robot would pluck and sell, multiplying the team's income).").Value)
         {
-            if (compat.Ok(Compat.RobotsFeature)) RobotsEnabled = true;
+            if (compat.Ok(Compat.RobotsFeature))
+            {
+                RobotsEnabled = true;
+                try { harmony.PatchAll(typeof(RobotPatches)); Robots.Register(Reliable); }
+                catch (Exception e) { Logger.LogWarning($"Robots can't be used by other players here (game changed?): {e.Message}"); }
+            }
             else Logger.LogWarning("Robot sync disabled (game changed).");
         }
         if (EconomyEnabled && Config.Bind("Sync", "Boxes", true,
@@ -266,6 +281,15 @@ public class Plugin : BasePlugin
             {
                 try { harmony.PatchAll(typeof(TutorialPatches)); Tutorial.Register(Reliable); TutorialEnabled = true; }
                 catch (Exception e) { Logger.LogWarning($"Tutorial steps aren't shared: {e.Message}"); }
+            }
+        }
+        if (HarvestEnabled && Config.Bind("Sync", "ReplantLever", true, "The replant lever plants lost carrots once, for everyone, counting what every player carries. Needs Harvest on.").Value)
+        {
+            if (!compat.Ok(Compat.ReplantFeature)) Logger.LogWarning("The replant lever isn't shared (game changed).");
+            else
+            {
+                try { harmony.PatchAll(typeof(ReplantPatches)); Replant.Register(Net, Reliable); ReplantEnabled = true; }
+                catch (Exception e) { Logger.LogWarning($"The replant lever isn't shared: {e.Message}"); }
             }
         }
         if (Config.Bind("Sync", "Achievements", true, "Share Steam achievements: when anyone gets one, everyone playing gets it too (and rake-hit progress adds up).").Value)
@@ -318,7 +342,7 @@ public class Plugin : BasePlugin
                        $"economy sync {(EconomyEnabled ? "on" : "off")}, unlock sync {(UnlocksEnabled ? "on" : "off")}");
     }
 
-    internal const string Version = "0.14.0";
+    internal const string Version = "0.15.0";
 
     /// <summary>The game's code and Unity's (the interop assemblies), as opposed to .NET, BepInEx and Harmony.</summary>
     internal static bool IsGameAssembly(System.Reflection.Assembly a)
@@ -410,7 +434,7 @@ internal static class PlayerUpdatePatch
                     Px = p.x, Py = p.y, Pz = p.z,
                     Vx = v.x, Vy = v.y, Vz = v.z,
                     Yaw = __instance._yaw, Pitch = __instance._pitch,
-                    Action = Plugin.SocialEnabled ? Social.MyAction : (byte)0,
+                    Action = (byte)((Plugin.SocialEnabled ? Social.MyAction : 0) | Figure.BodyFlags(__instance)),
                 });
             }
 
@@ -431,6 +455,15 @@ internal static class PlayerUpdatePatch
             }
 
             try { Achievements.Tick(); } catch { }
+
+            try { HostLeave.Tick(); }
+            catch (Exception e) { HostLeave.Enabled = false; Plugin.Logger.LogError($"Host-left check stopped: {e}"); }
+
+            if (Plugin.ReplantEnabled)
+            {
+                try { Replant.Tick(); }
+                catch (Exception e) { Plugin.ReplantEnabled = false; Plugin.Logger.LogError($"Replant lever sharing stopped: {e}"); }
+            }
 
             if (Plugin.PullsEnabled)
             {

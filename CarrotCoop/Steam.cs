@@ -219,6 +219,20 @@ internal sealed unsafe class SteamPeer : Peer
 
     public void QueueJoin(ulong id) { if (id != _me) _pendingJoin = id; }
 
+    /// <summary>Auto mode: the host we joined is gone; back to hosting our own (nobody linked).</summary>
+    public void LeaveHost()
+    {
+        if (!Auto || Mode != NetMode.Join) return;
+        Plugin.Logger.LogInfo($"Left {FriendName(_host)}'s game; hosting our own again.");
+        ClearLinks();
+        Mode = NetMode.Host;
+        _host = 0;
+        _pendingJoin = 0;
+        HostFull = false;
+        _nextPresence = 0;
+        Status = $"Steam: hosting as {LocalName}";
+    }
+
     public string NameOf(ulong id) => FriendName(id);
 
     /// <summary>Join a friend who is hosting (Auto mode). False if someone has already joined us.</summary>

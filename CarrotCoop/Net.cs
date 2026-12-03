@@ -348,6 +348,19 @@ internal abstract class Peer : IDisposable
     /// <summary>"QCP0": a bare hello used to open a Steam session. Carries nothing.</summary>
     public static readonly byte[] Probe = { (byte)'Q', (byte)'C', (byte)'P', (byte)'0' };
     private const uint PingMagic = 0x30494351, PongMagic = 0x31494351; // "QCI0" / "QCI1" + our send time
+    private const uint ByeMagic = 0x31455942; // "BYE1" + session: the host is leaving (HostLeave)
+
+    /// <summary>Joiner: when the host said it's leaving (0 = it hasn't).</summary>
+    public double HostSaidBye;
+
+    /// <summary>Host: tell everyone we're leaving, straight away (not queued behind other messages).</summary>
+    public void SayBye()
+    {
+        var b = new byte[8];
+        BinaryPrimitives.WriteUInt32LittleEndian(b, ByeMagic);
+        BinaryPrimitives.WriteUInt32LittleEndian(b.AsSpan(4), LocalSession);
+        foreach (var l in Links) SendTo(l, b);
+    }
     private const double PingInterval = 2;
     private double _nextPing;
 
@@ -538,6 +551,11 @@ internal abstract class Peer : IDisposable
             if (BoxPose.TryDecode(span, _boxBuf))
                 foreach (var p in _boxBuf) BoxPoses.Enqueue((l, p));
             while (BoxPoses.Count > 1024) BoxPoses.Dequeue();
+        }
+        else if (span.Length == 8 && BinaryPrimitives.ReadUInt32LittleEndian(span) == ByeMagic)
+        {
+            var l = Find(key);
+            if (l != null && Mode == NetMode.Join && HostSaidBye == 0) HostSaidBye = time;
         }
         else if (LooseWire.IsFlight(span))
         {

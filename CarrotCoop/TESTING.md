@@ -93,8 +93,19 @@ start from: their own save is put back automatically next time they start the ga
 - [ ] On the joiner's screen, the robot moves where it moves in the host's game, its wheels turn, and it digs when
       the host's robot digs. It shouldn't do its own work on the joiner's side.
 
+- [ ] The joiner looks at a robot: its name (and price, if not bought) shows as in single player.
+- [ ] The joiner pets a robot: it reacts on both screens. Pet it lots: it gets angry for both.
+- [ ] The joiner buys / wakes a robot: it starts working in the host's game, and the joiner sees it follow.
+
 - [ ] The joiner picks the robot up, walks, puts it down: the host sees it follow them and carry on from there.
 - [ ] Both try to pick up the same robot: only one gets it.
+
+## 8b. Replant lever
+
+- [ ] Both dig up carrots; the joiner keeps some in their inventory. The joiner pulls the replant lever: the host
+      says the joiner pulled it, and the same carrots grow back in both games. The joiner's carried carrots are not
+      replanted (count a field before and after).
+- [ ] Same with the host pulling it.
 
 ## 9. Carrot boxes
 
@@ -117,6 +128,9 @@ start from: their own save is put back automatically next time they start the ga
 ## 11. Leaving and coming back
 
 - [ ] Joiner quits the game: the host sees "...disconnected".
+- [ ] Host quits to the main menu: the joiner is taken to the main menu with "The host left the game".
+- [ ] Host closes the game from the window's X: the joiner goes to the main menu after about 45 seconds.
+- [ ] Both crouch, run and jump: the other's figure crouches (knees bent), runs (arms pumping) and tucks its legs.
 - [ ] Joiner starts the game again: message "restored your own save", and their world is as before joining.
 - [ ] Joiner joins again: syncs again.
 - [ ] Optional: joiner opens F9 and switches *"Next launch"* to *"keep this world as your save"*, quits and restarts:

@@ -12,7 +12,7 @@ settings to edit.
 ## What's shared
 
 - **Players:** everyone sees the others in their own colour as a farmer, rabbit, snowman or giant carrot (each player
-  picks), with their tool and Steam name, also on the map, moving smoothly even on a shaky connection. You see them
+  picks), walking, running, crouching and jumping with their tool and Steam name, also on the map, moving smoothly even on a shaky connection. You see them
   use their tools as they do it. Pings, waypoints, quick chat and a player list.
 - **Joining from the main menu:** when a friend is hosting, the main menu says so; press F7 to join them.
 - **Inviting:** the host invites Steam friends from the player list (F9); friends can also join from Steam.
@@ -26,7 +26,11 @@ settings to edit.
   pillars, carrot vision, mandragoras placed in teleports.
 - **Used-up things:** pulled props.
 - **Creatures:** the same mandragoras and explosive carrots for everyone, seen fleeing and chasing.
-- **Robots:** only the host's game runs them; everyone else sees them follow along.
+- **Robots:** only the host's game runs them; everyone else sees them follow along, and anyone can look at, buy,
+  pet or wake one.
+- **Replant lever:** anyone can pull it; the same carrots grow back for everyone, and nobody's carried carrots are
+  counted as lost.
+- **Host leaving:** when the host quits, everyone else goes back to the main menu.
 - **Joining late:** a joiner gets the host's whole progress. Your own save is set aside and put back next launch,
   unless you choose to keep the co-op world as your save.
 - **Carrot boxes:** everyone sees, carries, throws, pushes and sells the same boxes.
