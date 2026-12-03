@@ -66,7 +66,7 @@ internal static class Invites
         var kb = Keyboard.current;
         if (kb == null) return false;
         var key = kb[JoinKey];
-        return key != null && key.wasPressedThisFrame;
+        return Keys.Pressed(key);
     }
 
     private static void PollGameInvite(SteamPeer steam)

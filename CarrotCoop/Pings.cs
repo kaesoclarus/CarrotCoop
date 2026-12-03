@@ -74,10 +74,10 @@ internal static class Pings
                 MouseButtonChoice.Back => mouse.backButton,
                 _ => mouse.forwardButton,
             };
-            return b != null && b.wasPressedThisFrame;
+            return Keys.Pressed(b);
         }
         var key = Keyboard.current?[PingKey];
-        return key != null && key.wasPressedThisFrame;
+        return Keys.Pressed(key);
     }
 
     public static void Tick()

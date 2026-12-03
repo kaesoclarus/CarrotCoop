@@ -154,7 +154,7 @@ internal static class Social
     private static bool Pressed(Keyboard kb, Key k)
     {
         var c = kb[k];
-        return c != null && c.wasPressedThisFrame;
+        return Keys.Pressed(c);
     }
 
     private static void Open(Panel p)

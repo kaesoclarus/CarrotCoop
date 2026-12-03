@@ -255,7 +255,7 @@ internal static class StatusPanel
     {
         var kb = Keyboard.current;
         var key = kb?[ToggleKey];
-        if (key != null && key.wasPressedThisFrame) { _visible = !_visible; _next = 0; }
+        if (Keys.Pressed(key)) { _visible = !_visible; _next = 0; }
         if (!HudView.Ready) return;
         if (!_visible)
         {

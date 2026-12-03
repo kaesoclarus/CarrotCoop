@@ -188,6 +188,7 @@ internal sealed class Bot : IDisposable
         {
             _hostSession = l.RemoteSession;
             _ch.SendTo(l, MsgType.PlayerInfo, Info(_ch.Session, _name));
+            BotVersion.Send(_ch, l);
             if (!first) { Program.Say($"{_name}: host restarted; resyncing"); _synced = _gotSnapshot = false; _wallet.Clear(); _nextHello = 0; }
         };
 

@@ -41,6 +41,7 @@ internal static class BoxTest
                 var n = Encoding.UTF8.GetBytes(Name);
                 var b = new byte[4 + n.Length]; BitConverter.TryWriteBytes(b, Ch.Session); n.CopyTo(b, 4);
                 Ch.SendTo(l, MsgType.PlayerInfo, b);
+                BotVersion.Send(Ch, l);
             };
             Ch.On(MsgType.BoxState, p =>
             {

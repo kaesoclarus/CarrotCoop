@@ -23,6 +23,7 @@ internal static class FakeHost
     {
         using var net = new UdpPeer(NetMode.Host, 27555, "");
         var ch = new ReliableChannel(net);
+        net.LinkSessionChanged += (l, first) => BotVersion.Send(ch, l);
         var boxes = new BoxTable();
         var creatures = new CreatureTable();
         var creaturePos = new Dictionary<string, (float X, float Y, float Z, string Area)>();
