@@ -152,6 +152,17 @@ internal static class BoxTest
         uint rev = At(b, id).Rev;
         Check(rev >= 3, $"Its resting place was confirmed (revision {rev})");
 
+        // Walking into it: A pushes it along x for a second; the host's physics moves it.
+        float startX = At(b, id).Px;
+        for (int i = 0; i < 10; i++)
+        {
+            var e = At(a, id);
+            a.Ch.Send(MsgType.BoxPush, BoxWire.EncodePush(id, 3f, 0f, e.Px - 0.8f, e.Py, e.Pz));
+            Until(() => false, 0.1);
+        }
+        Check(Until(() => At(b, id).Px > startX + 0.3f, 4), $"Pushing moved it ({startX:0.0} -> {At(b, id).Px:0.0})");
+        Until(() => false, 2);
+
         // Both want it.
         a.Claim(id); b.Claim(id);
         Check(Until(() => a.Granted.Contains(id) || b.Granted.Contains(id), 5), "Someone was granted the box");

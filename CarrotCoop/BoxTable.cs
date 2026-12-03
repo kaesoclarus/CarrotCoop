@@ -138,6 +138,29 @@ internal static class BoxWire
 {
     public const byte First = 1, Last = 2;  // State flags: the first / last packet of the host's full list
     private const int MaxBytes = 900;
+
+    /// <summary>A push: the box, the pusher's flat velocity and where the pusher is.</summary>
+    public static byte[] EncodePush(ulong id, float vx, float vz, float px, float py, float pz)
+    {
+        var b = new byte[8 + 5 * 4];
+        BitConverter.TryWriteBytes(b.AsSpan(0), id);
+        BitConverter.TryWriteBytes(b.AsSpan(8), vx);
+        BitConverter.TryWriteBytes(b.AsSpan(12), vz);
+        BitConverter.TryWriteBytes(b.AsSpan(16), px);
+        BitConverter.TryWriteBytes(b.AsSpan(20), py);
+        BitConverter.TryWriteBytes(b.AsSpan(24), pz);
+        return b;
+    }
+
+    public static bool TryDecodePush(byte[] b, out ulong id, out float vx, out float vz, out float px, out float py, out float pz)
+    {
+        id = 0; vx = vz = px = py = pz = 0;
+        if (b == null || b.Length < 28) return false;
+        id = BitConverter.ToUInt64(b, 0);
+        vx = BitConverter.ToSingle(b, 8); vz = BitConverter.ToSingle(b, 12);
+        px = BitConverter.ToSingle(b, 16); py = BitConverter.ToSingle(b, 20); pz = BitConverter.ToSingle(b, 24);
+        return float.IsFinite(vx + vz + px + py + pz);
+    }
     private const int MaxFields = 64;       // sanity limits for data from other players
     private const int MaxAmount = 1_000_000_000;
 

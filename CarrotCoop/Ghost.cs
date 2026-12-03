@@ -81,13 +81,11 @@ internal static class Ghosts
 /// </summary>
 internal sealed class Ghost
 {
-    private const double InterpDelay = 0.1;    // render this far behind the newest update
     private const double MaxExtrapolate = 0.25; // keep moving on velocity this long after updates stop
     private const double Timeout = 3.0;         // hide after this long without updates
 
     private readonly List<PlayerState> _buffer = new();
-    private double _clockOffset;               // our clock minus sender's clock (plus latency)
-    private bool _haveOffset;
+    private readonly Smoothing _smooth = new(); // how far behind to show them, from their connection
     private uint _lastSeq;
     private double _lastRecv = -999;
 
@@ -132,7 +130,7 @@ internal sealed class Ghost
     public void Reset()
     {
         _buffer.Clear();
-        _haveOffset = false;
+        _smooth.Reset();
         _lastSeq = 0;
         _lastRecv = -999;
     }
@@ -143,10 +141,7 @@ internal sealed class Ghost
         _lastSeq = s.Seq;
         _lastRecv = s.RecvTime;
 
-        // Track the smallest observed delay; let it creep up slowly in case clocks drift.
-        double d = s.RecvTime - s.SentTime;
-        if (!_haveOffset || d < _clockOffset) { _clockOffset = d; _haveOffset = true; }
-        else _clockOffset += (d - _clockOffset) * 0.01;
+        _smooth.Add(s.SentTime, s.RecvTime);
 
         _buffer.Add(s);
         if (_buffer.Count > 32) _buffer.RemoveAt(0);
@@ -166,7 +161,8 @@ internal sealed class Ghost
         if (!_root.activeSelf) _root.SetActive(true);
 
         // Target time in the sender's clock.
-        double t = now - _clockOffset - InterpDelay;
+        _smooth.Step(Time.unscaledDeltaTime);
+        double t = now - _smooth.Offset - _smooth.Delay;
 
         PlayerState a = _buffer[0], b = a;
         int i = 0;

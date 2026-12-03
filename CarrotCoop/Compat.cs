@@ -20,7 +20,7 @@ internal static class Compat
                           HudFeature = "Hud", Invites = "Invites", RobotsFeature = "Robots", PingsFeature = "Pings",
                           BoxesFeature = "Boxes", NoPauseFeature = "NoPause", CreaturesFeature = "Creatures",
                           FieldsFeature = "Fields", WorldPartsFeature = "WorldParts", RobotCarryFeature = "RobotCarry",
-                          MapFeature = "Map", SocialFeature = "Social";
+                          MapFeature = "Map", SocialFeature = "Social", TutorialFeature = "Tutorial";
 
     /// <summary>Which feature a class of the mod belongs to.</summary>
     private static string FeatureOf(Type t)
@@ -39,6 +39,7 @@ internal static class Compat
             "Creatures" => CreaturesFeature,
             "Fields" => FieldsFeature,
             "WorldParts" => WorldPartsFeature,
+            "Tutorial" or "TutorialPatches" => TutorialFeature,
             "RobotCarry" => RobotCarryFeature,
             "MapMarkers" => MapFeature,
             "Social" => SocialFeature,

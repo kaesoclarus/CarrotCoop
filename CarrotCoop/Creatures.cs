@@ -323,8 +323,12 @@ internal static class Creatures
         if (!c.Exists) return;
         if (m.Value == 1 && c.X != null)
         {
-            // Only the bang: what it digs up and whom it throws about happened in the other game.
-            try { Game.World.PlayVfx(c.X._explosionParticles, new Vector3(m.X, m.Y, m.Z)); } catch { }
+            // The bang, and it throws us about if we're close, as alone (the game checks the distance, and we drop
+            // carrots as alone). What it digs up happened in the other game.
+            var at = new Vector3(m.X, m.Y, m.Z);
+            try { Game.World.PlayVfx(c.X._explosionParticles, at); } catch { }
+            try { Game.Audio.PlayExplosionAt(at); } catch { }
+            try { c.X.PushPlayer(at); } catch (Exception e) { Log($"Creatures: couldn't throw you about ({e.Message})."); }
         }
         RemoveForGood(c);
         Log($"Creatures: {c.Kind} {(m.Value == 1 ? "exploded" : "is gone")} for another player.");

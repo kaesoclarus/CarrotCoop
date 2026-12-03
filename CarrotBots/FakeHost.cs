@@ -113,6 +113,16 @@ internal static class FakeHost
             else State(boxes.Find(pose.Id));
         });
 
+        bool pushed = false, tutorial = false;
+        ch.On(MsgType.BoxPush, p =>
+        {
+            if (!BoxWire.TryDecodePush(p, out var id, out var vx, out var vz, out _, out _, out _)) { Say("FAIL  unreadable box push"); return; }
+            if (!pushed) { pushed = true; Say($"PASS  The game pushed box {Short(id)} by walking into it ({MathF.Sqrt(vx * vx + vz * vz):0.0} m/s)"); }
+        });
+        ch.On(MsgType.TutorialRecord, p =>
+        {
+            if (!tutorial) { tutorial = true; Say($"PASS  The game shared tutorial progress ({p.Length} bytes)"); }
+        });
         ch.On(MsgType.CreatureSync, _ =>
         {
             Place();

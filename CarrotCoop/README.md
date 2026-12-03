@@ -22,13 +22,15 @@ their own copy of the game.
 | World | Collectables, energy balls, elevators, doors, fountains (and the bonus they give, for the whole team), and a finished tutorial |
 | Carrying robots | Any player can pick a robot up and put it down; the host's game runs it |
 | Quick chat | **F6**: a short list of phrases with gestures (arrow keys, Enter). The text shows over your figure |
-| Player list | **F9**: who's here and their ping, where they are, friends you can join. The host can remove someone (Delete twice) and change the number of places (Left/Right) |
+| Player list | **F9**: who's here and their ping, where they are, friends you can join. The host can invite friends (Steam's invite window, or a list if the Steam overlay is off), remove someone (Delete twice) and change the number of places (Left/Right). A joiner can choose to keep the co-op world as their save after leaving |
+| Tutorial | Progress on tutorial objectives counts for everyone as you go |
+| Physics | Walk into a carrot box to push it, whoever's game runs it. Another player's explosion throws you about if you're close, as alone |
+| Smoothness | Other players are shown just far enough behind to stay smooth on their connection |
 | Waypoint | **Shift + ping** sets one that stays, also on the map; Shift + ping near it takes it away |
 | Ping marker | Middle-click to mark where you're looking: a small diamond on everyone's screen with your name and the distance, shooter-style |
 | Joining | A joiner gets the host's wallet, upgrades, unlocks, harvested carrots and carrot boxes |
 
-**Not shared:** Joiners can't push a lying box by walking into it, only pick it up. Another player's explosion doesn't
-throw you about. Loose (dug-up) carrots
+**Not shared:** Loose (dug-up) carrots
 and partial carrot damage stay per player on purpose. Your collector drones are your own and work in your game.
 
 ## Install

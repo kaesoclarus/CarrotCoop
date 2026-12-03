@@ -89,6 +89,7 @@ internal static class Program
         BoxSimulation();
         CreatureRules();
         FieldCounts();
+        Smoothness();
         Kicking();
         RealUdp();
         JoinStrings();
@@ -290,6 +291,48 @@ internal static class Program
     }
 
     // ---------------------------------------------------------------------------------------------------------
+
+    /// <summary>Plays back 20 updates a second over a connection; returns the final delay and how often playback
+    /// ran past the newest update it had (each such frame is a visible hitch).</summary>
+    private static (double Delay, double Starved) Playback(double jitter, double loss, int seed)
+    {
+        var rng = new Random(seed);
+        var sm = new Smoothing();
+        var arrivals = new List<(double Arrive, double Sent)>();
+        for (int i = 0; i < 1200; i++) // 60 s
+        {
+            double sent = i * 0.05;
+            if (rng.NextDouble() < loss) continue;
+            arrivals.Add((1000 + sent + 0.08 + rng.NextDouble() * jitter, sent)); // other clock, 80 ms away
+        }
+        arrivals.Sort();
+        int next = 0, starved = 0, frames = 0;
+        double newest = double.NegativeInfinity;
+        for (double now = 1000; now < 1060; now += 1.0 / 60)
+        {
+            while (next < arrivals.Count && arrivals[next].Arrive <= now)
+            {
+                sm.Add(arrivals[next].Sent, arrivals[next].Arrive);
+                newest = Math.Max(newest, arrivals[next].Sent);
+                next++;
+            }
+            sm.Step(1.0 / 60);
+            if (now < 1020) continue; // let it settle
+            frames++;
+            if (now - sm.Offset - sm.Delay > newest) starved++;
+        }
+        return (sm.Delay, (double)starved / frames);
+    }
+
+    private static void Smoothness()
+    {
+        Console.WriteLine("-- Smoothing other players' movement");
+        var steady = Playback(0.005, 0, 1);
+        Check(steady.Delay < 0.11 && steady.Starved < 0.01, $"Steady connection: shown {steady.Delay * 1000:0} ms behind, hitches {steady.Starved:P1}");
+        var rough = Playback(0.15, 0.1, 2);
+        Check(rough.Delay > 0.15 && rough.Delay <= Smoothing.Max && rough.Starved < 0.03,
+            $"Jitter up to 150 ms and 10% loss: waits longer ({rough.Delay * 1000:0} ms), hitches {rough.Starved:P1}");
+    }
 
     private static void FieldCounts()
     {

@@ -27,6 +27,26 @@ internal static class SaveGuard
 
     private static string Marker => Path.Combine(_ourDir, "joined-as-guest.txt");
     private static string SoloCopy => Path.Combine(_ourDir, "your-own-World.bin");
+    private static string KeepMarker => Path.Combine(_ourDir, "keep-coop-world.txt");
+
+    /// <summary>We joined someone this session (our own save is set aside).</summary>
+    public static bool Joined => _protected && _ourDir != null && File.Exists(Marker);
+
+    /// <summary>
+    /// A joiner's choice: next launch, keep the co-op world as your save instead of putting your own back. Your own
+    /// is kept in the CarrotCoop folder either way.
+    /// </summary>
+    public static bool KeepCoopWorld
+    {
+        get => _ourDir != null && File.Exists(KeepMarker);
+        set
+        {
+            if (_ourDir == null || value == KeepCoopWorld) return;
+            if (value) File.WriteAllText(KeepMarker, $"Chosen at {DateTime.Now:u}: keep the co-op world as your save next launch.\n");
+            else File.Delete(KeepMarker);
+            Plugin.Logger.LogInfo($"SaveGuard: next launch {(value ? "keeps the co-op world" : "puts your own world back")}.");
+        }
+    }
 
     /// <summary>Call once at startup (before the game loads its save). Returns a message for the player, or null.</summary>
     public static string Startup(string persistentDataPath)
@@ -40,7 +60,18 @@ internal static class SaveGuard
         var world = Path.Combine(_gameDir, WorldFile);
 
         string message = null;
-        if (File.Exists(Marker) && File.Exists(SoloCopy))
+        if (File.Exists(Marker) && File.Exists(SoloCopy) && File.Exists(KeepMarker) && File.Exists(world))
+        {
+            // Last session we joined someone and chose to keep that world: our old one goes to the side.
+            var old = Path.Combine(_ourDir, $"your-old-World-{Stamp()}.bin");
+            File.Move(SoloCopy, old, overwrite: true);
+            File.Delete(Marker);
+            File.Delete(KeepMarker);
+            Prune("your-old-World-*.bin", 5);
+            message = "CarrotCoop: kept the co-op world as your save. Your old one is in the CarrotCoop save folder.";
+            Plugin.Logger.LogInfo($"SaveGuard: kept the co-op world; your old save is {old}.");
+        }
+        else if (File.Exists(Marker) && File.Exists(SoloCopy))
         {
             // Last session we joined someone: put our own world back.
             if (File.Exists(world))
@@ -53,6 +84,7 @@ internal static class SaveGuard
             Plugin.Logger.LogInfo($"SaveGuard: restored {world} from {SoloCopy}.");
         }
         else if (File.Exists(Marker)) File.Delete(Marker);
+        if (File.Exists(KeepMarker) && !File.Exists(Marker)) File.Delete(KeepMarker);
 
         // Rotating safety backup.
         if (File.Exists(world))

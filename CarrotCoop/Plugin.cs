@@ -30,6 +30,7 @@ public class Plugin : BasePlugin
     internal static bool CreaturesEnabled;
     internal static bool FieldsEnabled;
     internal static bool WorldPartsEnabled;
+    internal static bool TutorialEnabled;
     internal static bool RobotCarryEnabled;
     internal static bool MapEnabled;
     internal static bool SocialEnabled;
@@ -230,10 +231,16 @@ public class Plugin : BasePlugin
             if (compat.Ok(Compat.FieldsFeature)) { Fields.Register(Reliable); FieldsEnabled = true; }
             else Logger.LogWarning("Field progress sync disabled (game changed).");
         }
-        if (EconomyEnabled && Config.Bind("Sync", "World", true, "Share collectables, energy balls, elevators, doors, fountains and their bonuses, and a finished tutorial. Needs Economy on.").Value)
+        if (EconomyEnabled && Config.Bind("Sync", "World", true, "Share collectables, energy balls, elevators, doors, fountains and their bonuses, and tutorial progress. Needs Economy on.").Value)
         {
             if (!compat.Ok(Compat.WorldPartsFeature)) Logger.LogWarning("World part sync disabled (game changed).");
             else { WorldParts.Register(Reliable); WorldPartsEnabled = true; }
+            if (!compat.Ok(Compat.TutorialFeature)) Logger.LogWarning("Tutorial steps aren't shared (game changed).");
+            else
+            {
+                try { harmony.PatchAll(typeof(TutorialPatches)); Tutorial.Register(Reliable); TutorialEnabled = true; }
+                catch (Exception e) { Logger.LogWarning($"Tutorial steps aren't shared: {e.Message}"); }
+            }
         }
         MapEnabled = Config.Bind("Network", "MapMarkers", true, "Show teammates, pings and waypoints on the map.").Value && compat.Ok(Compat.MapFeature);
         var chatKey = Config.Bind("Network", "ChatKey", "F6", "Opens quick chat.").Value;
@@ -262,7 +269,7 @@ public class Plugin : BasePlugin
                        $"economy sync {(EconomyEnabled ? "on" : "off")}, unlock sync {(UnlocksEnabled ? "on" : "off")}");
     }
 
-    internal const string Version = "0.10.0";
+    internal const string Version = "0.11.0";
 
     /// <summary>The game's code and Unity's (the interop assemblies), as opposed to .NET, BepInEx and Harmony.</summary>
     internal static bool IsGameAssembly(System.Reflection.Assembly a)
@@ -295,6 +302,7 @@ internal static class PlayerUpdatePatch
     private static bool _creaturesFailed;
     private static bool _fieldsFailed;
     private static bool _worldPartsFailed;
+    private static bool _tutorialFailed;
     private static bool _robotCarryFailed;
     private static bool _mapFailed;
     private static bool _socialFailed;
@@ -424,6 +432,12 @@ internal static class PlayerUpdatePatch
             {
                 try { WorldParts.Tick(__instance); }
                 catch (Exception e) { _worldPartsFailed = true; WorldParts.Stop(); Plugin.Logger.LogError($"World part sync stopped: {e}"); Hud.Show("CarrotCoop: world part sync stopped after an error (see log).", warn: true, seconds: 15); }
+            }
+
+            if (Plugin.TutorialEnabled && !_tutorialFailed)
+            {
+                try { Tutorial.Tick(); }
+                catch (Exception e) { _tutorialFailed = true; Tutorial.Stop(); Plugin.Logger.LogError($"Tutorial sharing stopped: {e}"); }
             }
 
             if (Plugin.CreaturesEnabled && !_creaturesFailed)

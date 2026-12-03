@@ -89,6 +89,7 @@ internal static class Boxes
         ch.On(MsgType.BoxState, Guard(OnState));
         ch.On(MsgType.BoxGrant, Guard(OnGrant));
         ch.On(MsgType.BoxGone, Guard(OnGone));
+        ch.On(MsgType.BoxPush, Guard(OnPush));
         net.LinkSessionChanged += (l, first) =>
         {
             if (!first && Sessions.TryGetValue(l, out var old)) TakeBack(old);
@@ -160,6 +161,65 @@ internal static class Boxes
         bool enforce = now >= _nextEnforce;
         if (enforce) _nextEnforce = now + EnforceInterval;
         Follow(enforce);
+        if (IsJoiner && _ready) TickPush(player, now);
+    }
+
+    // ---- Pushing a box by walking into it ------------------------------------------------------------
+    // A joiner's copy of a free box is solid but doesn't move, so walking into it would only stop you. Instead the
+    // joiner tells the host, whose game moves the real box, never faster than the player walks.
+
+    private const float PushReach = 0.7f;        // from the player's middle to the box's surface
+    private const float MinPushSpeed = 0.5f;
+    private const double PushEvery = 0.1;
+    private static Vector3 _lastPlayerPos;
+    private static Vector3 _playerVel;
+    private static double _nextPush;
+
+    private static void TickPush(PlayerCharacter player, double now)
+    {
+        var pos = player.transform.position;
+        float dt = Mathf.Max(Time.deltaTime, 1e-4f);
+        var v = (pos - _lastPlayerPos) / dt;
+        _lastPlayerPos = pos;
+        if (v.sqrMagnitude > 30 * 30) v = Vector3.zero; // teleported
+        _playerVel = Vector3.Lerp(_playerVel, v, 1f - Mathf.Exp(-15f * dt));
+        if (now < _nextPush) return;
+        var flat = new Vector3(_playerVel.x, 0, _playerVel.z);
+        if (flat.magnitude < MinPushSpeed) return;
+        var middle = pos + Vector3.up * 0.9f;
+        foreach (var l in ById.Values)
+        {
+            if (l.Mine || l.E.Hold != BoxHold.Free || l.E.Owner != 0 || !Alive(l.Box)) continue;
+            var c = l.Box.PhysicsCollider;
+            if (c == null || !c.enabled) continue;
+            var closest = c.bounds.ClosestPoint(middle);
+            var to = closest - middle; to.y = 0;
+            if (to.magnitude > PushReach || Vector3.Dot(flat, l.Box.transform.position - pos) <= 0) continue;
+            _nextPush = now + PushEvery;
+            Channel.Send(MsgType.BoxPush, BoxWire.EncodePush(l.E.Id, flat.x, flat.z, pos.x, pos.y, pos.z));
+            return; // one box at a time
+        }
+    }
+
+    private static void OnPush(byte[] p)
+    {
+        if (!IsHost || !_ready) return;
+        if (!BoxWire.TryDecodePush(p, out var id, out var vx, out var vz, out var px, out var py, out var pz)) return;
+        var vel = new Vector3(vx, 0, vz);
+        var from = new Vector3(px, py, pz);
+        if (!ById.TryGetValue(id, out var l) || !l.Mine || l.E.Hold != BoxHold.Free || !Alive(l.Box)) return;
+        var rb = l.Box.Rigidbody;
+        if (rb == null || rb.isKinematic) return;
+        if ((l.Box.transform.position - from).sqrMagnitude > 4 * 4) return; // not near it here: stale or made up
+        float speed = Mathf.Min(vel.magnitude, 8f);
+        if (speed < 0.01f) return;
+        var dir = vel / vel.magnitude;
+        // Bring the box's speed along the push up to the player's (no more), as walking into it would.
+        float along = Vector3.Dot(rb.linearVelocity, dir);
+        float add = speed - along;
+        if (add <= 0) return;
+        rb.WakeUp();
+        rb.AddForce(dir * Mathf.Min(add, speed) * 0.8f, ForceMode.VelocityChange);
     }
 
     /// <summary>Find boxes the game made since last time (a full inventory, a drone, the loaded save).</summary>

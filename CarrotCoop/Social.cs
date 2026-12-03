@@ -23,7 +23,7 @@ internal static class Social
         ("Saving coins, please don't spend", Emote.Nod), ("*dances*", Emote.Dance),
     };
 
-    private enum Panel { None, Chat, Players }
+    private enum Panel { None, Chat, Players, Invite }
 
     private static Key _chatKey = Key.F6, _playersKey = Key.F9;
     private static Panel _panel;
@@ -132,7 +132,7 @@ internal static class Social
         if (Pressed(kb, _playersKey)) Open(Panel.Players);
         if (_panel == Panel.None) { Draw(""); return; }
 
-        var rows = _panel == Panel.Chat ? ChatRows() : PlayerRows();
+        var rows = _panel == Panel.Chat ? ChatRows() : _panel == Panel.Invite ? InviteRows() : PlayerRows();
         _row = Math.Clamp(_row, 0, Math.Max(0, rows.Count - 1));
         if (Pressed(kb, Key.DownArrow) && rows.Count > 0) { _row = (_row + 1) % rows.Count; _confirmKick = 0; _nextDraw = 0; }
         if (Pressed(kb, Key.UpArrow) && rows.Count > 0) { _row = (_row + rows.Count - 1) % rows.Count; _confirmKick = 0; _nextDraw = 0; }
@@ -221,12 +221,42 @@ internal static class Social
             foreach (var s in Connection.SessionsPresent)
                 if (s != host) { uint who = s; rows.Add(($"{Connection.NameOf(s)}{Version(s)}", s, () => Point(who))); }
         }
+        if (Net.Mode == NetMode.Join && SaveGuard.Joined)
+            rows.Add((SaveGuard.KeepCoopWorld ? "Next launch: keep this world as your save (Enter to change)"
+                                              : "Next launch: back to your own world (Enter to change)", 0,
+                () => SaveGuard.KeepCoopWorld = !SaveGuard.KeepCoopWorld));
+        if (Net is SteamPeer inviter && inviter.CanInvite)
+            rows.Add(("Invite friends", 0, () =>
+            {
+                if (inviter.OpenInviteWindow()) { _panel = Panel.None; return; }
+                _panel = Panel.Invite; _row = 0; // Steam overlay off: our own list
+            }));
         if (Net is SteamPeer steam && steam.Auto && !steam.Busy)
             foreach (var (id, name) in steam.HostingFriends)
             {
                 var friend = id;
                 rows.Add(($"Join {name}'s game", 0, () => { _panel = Panel.None; steam.JoinFriend(friend); }));
             }
+        return rows;
+    }
+
+    private static List<(ulong Id, string Name)> _friendsCache = new();
+    private static double _friendsAt = -10;
+
+    private static List<(string Text, uint Session, Action Do)> InviteRows()
+    {
+        var rows = new List<(string, uint, Action)>();
+        if (Net is not SteamPeer steam || !steam.CanInvite) { _panel = Panel.Players; return rows; }
+        if (Peer.Now - _friendsAt > 3) { _friendsAt = Peer.Now; _friendsCache = steam.OnlineFriends(12); }
+        if (_friendsCache.Count == 0) rows.Add(("No friends online right now", 0, null));
+        foreach (var (id, name) in _friendsCache)
+        {
+            ulong friend = id; string who = name;
+            rows.Add(($"Invite {name}", 0, () =>
+            {
+                Hud.Show(steam.Invite(friend) ? $"Invite sent to {who}." : $"Steam didn't send the invite to {who}.", warn: false);
+            }));
+        }
         return rows;
     }
 
@@ -264,9 +294,10 @@ internal static class Social
     {
         var sb = new StringBuilder();
         void Line(string s, string color) => sb.Append($"<mark=#000000C0 padding=\"14,14,5,5\"><color=#{color}>{s.Replace("<", "<​")}</color></mark>\n");
-        Line(_panel == Panel.Chat ? "Quick chat" : Net.Mode == NetMode.Host ? $"Players  {Net.Links.Count + 1}/{Net.MaxPlayers}" : "Players", "9BE37B");
+        Line(_panel == Panel.Chat ? "Quick chat" : _panel == Panel.Invite ? "Invite a friend (Steam overlay is off)" : Net.Mode == NetMode.Host ? $"Players  {Net.Links.Count + 1}/{Net.MaxPlayers}" : "Players", "9BE37B");
         for (int i = 0; i < rows.Count; i++) Line((i == _row ? "> " : "   ") + rows[i].Text, i == _row ? "FFD966" : "FFFFFF");
         string help = _panel == Panel.Chat ? $"Up/Down, Enter. {_chatKey} closes."
+                    : _panel == Panel.Invite ? $"Up/Down, Enter sends an invite. {_playersKey} goes back."
                     : Net.Mode == NetMode.Host ? $"Enter: show where. Delete: remove. Left/Right: places. {_playersKey} closes."
                     : $"Enter: show where. {_playersKey} closes.";
         Line(help, "AAAAAA");

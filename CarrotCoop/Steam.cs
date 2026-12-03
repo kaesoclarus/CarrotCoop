@@ -317,6 +317,50 @@ internal sealed unsafe class SteamPeer : Peer
         catch { /* never throw into native code */ }
     }
 
+    // ---- Inviting friends --------------------------------------------------------------------------
+
+    /// <summary>Hosting with a free place: friends can be invited.</summary>
+    public bool CanInvite => Ready && Mode == NetMode.Host && !IsFull;
+
+    /// <summary>Steam's own invite window, listing all friends. False if the Steam overlay is off.</summary>
+    public bool OpenInviteWindow()
+    {
+        if (!CanInvite || !SteamAPI_ISteamUtils_IsOverlayEnabled(_utils)) return false;
+        var s = Encoding.UTF8.GetBytes(JoinString.Make(_me) + "\0");
+        fixed (byte* p = s) SteamAPI_ISteamFriends_ActivateGameOverlayInviteDialogConnectString(_friends, p);
+        Plugin.Logger.LogInfo("Opened Steam's invite window.");
+        return true;
+    }
+
+    /// <summary>Friends who are online and not in this game (for inviting without the overlay).</summary>
+    public List<(ulong Id, string Name)> OnlineFriends(int max)
+    {
+        var list = new List<(ulong, string)>();
+        if (!Ready) return list;
+        byte* info = stackalloc byte[32];
+        int count = SteamAPI_ISteamFriends_GetFriendCount(_friends, FriendFlagImmediate);
+        for (int i = 0; i < count && list.Count < max; i++)
+        {
+            ulong f = SteamAPI_ISteamFriends_GetFriendByIndex(_friends, i, FriendFlagImmediate);
+            if (SteamAPI_ISteamFriends_GetFriendPersonaState(_friends, f) == 0) continue; // offline
+            if (SteamAPI_ISteamFriends_GetFriendGamePlayed(_friends, f, info) && (uint)(*(ulong*)info & 0xFFFFFF) == _appId) continue;
+            list.Add((f, FriendName(f)));
+        }
+        list.Sort((a, b) => string.Compare(a.Item2, b.Item2, StringComparison.OrdinalIgnoreCase));
+        return list;
+    }
+
+    /// <summary>Send one friend a Steam invite. Accepting it starts the game (if needed) and joins us.</summary>
+    public bool Invite(ulong friend)
+    {
+        if (!CanInvite) return false;
+        var s = Encoding.UTF8.GetBytes(JoinString.Make(_me) + "\0");
+        bool ok;
+        fixed (byte* p = s) ok = SteamAPI_ISteamFriends_InviteUserToGame(_friends, friend, p);
+        Plugin.Logger.LogInfo($"Invited {FriendName(friend)}: {(ok ? "sent" : "Steam refused")}.");
+        return ok;
+    }
+
     // ---- Friends -----------------------------------------------------------------------------------
 
     private ulong ResolveHost()
@@ -397,6 +441,12 @@ internal sealed unsafe class SteamPeer : Peer
     private static extern bool SteamAPI_ISteamFriends_SetRichPresence(IntPtr self, byte* key, byte* value);
     [DllImport(Lib)] private static extern byte* SteamAPI_ISteamFriends_GetFriendRichPresence(IntPtr self, ulong id, byte* key);
     [DllImport(Lib)] private static extern void SteamAPI_ISteamFriends_ClearRichPresence(IntPtr self);
+    [DllImport(Lib)] private static extern void SteamAPI_ISteamFriends_ActivateGameOverlayInviteDialogConnectString(IntPtr self, byte* connect);
+    [DllImport(Lib)] [return: MarshalAs(UnmanagedType.I1)]
+    private static extern bool SteamAPI_ISteamFriends_InviteUserToGame(IntPtr self, ulong friend, byte* connect);
+    [DllImport(Lib)] private static extern int SteamAPI_ISteamFriends_GetFriendPersonaState(IntPtr self, ulong id);
+    [DllImport(Lib)] [return: MarshalAs(UnmanagedType.I1)]
+    private static extern bool SteamAPI_ISteamUtils_IsOverlayEnabled(IntPtr self);
     [DllImport(Lib)] private static extern int SteamAPI_ISteamNetworkingMessages_SendMessageToUser(IntPtr self, byte* identity, byte* data, uint size, int flags, int channel);
     [DllImport(Lib)] private static extern int SteamAPI_ISteamNetworkingMessages_ReceiveMessagesOnChannel(IntPtr self, int channel, IntPtr* messages, int max);
     [DllImport(Lib)] [return: MarshalAs(UnmanagedType.I1)]

@@ -45,6 +45,8 @@ internal enum MsgType : byte
     PlayerLook = 35,    // the tool a player holds (relayed)
     Chat = 36,          // a quick chat phrase (relayed)
     Version = 37,       // each player's CarrotCoop version, to whoever they link to
+    BoxPush = 38,       // joiner -> host: I'm walking into this free box (push it like the game would)
+    TutorialRecord = 39, // tutorial objectives someone made progress on (relayed)
 }
 
 /// <summary>Wire format for reliable messages and their acknowledgements.</summary>
@@ -170,7 +172,7 @@ internal sealed class ReliableChannel
     /// <summary>Shared game events: the host passes these on from one joiner to all the others.</summary>
     public static bool IsRelayed(MsgType t) =>
         t is MsgType.Harvest or MsgType.UpgradeLevel or MsgType.Unlock or MsgType.PlayerInfo or MsgType.Ping
-            or MsgType.WorldPart or MsgType.PlayerLook or MsgType.Chat;
+            or MsgType.WorldPart or MsgType.PlayerLook or MsgType.Chat or MsgType.TutorialRecord;
 
     public int PendingCount => _net.Links.Sum(l => l.Unacked.Count);
     public int PendingTo(Link l) => l.Unacked.Count;
