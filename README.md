@@ -29,7 +29,9 @@ settings to edit.
 - **Carrot boxes:** everyone sees, carries, throws, pushes and sells the same boxes.
 - **Explosions:** another player's explosive carrot throws you about if you're close, as it would alone.
 
-Loose carrots stay per player on purpose.
+- **Loose carrots:** what anyone digs up lies on the ground for everyone; whoever collects a carrot takes it for
+  everyone (one digs with the pitchfork, another vacuums up behind). Carrots knocked out of someone's inventory stay
+  theirs.
 
 ## Install
 

@@ -28,6 +28,9 @@ internal static class Program
     {
         ("QuadrillionCarrots.CarrotManagerBurst/Chunk", "NativeFieldInfoPtr_PersistentId"),   // Harvest.cs FieldOffset
         ("QuadrillionCarrots.CarrotManagerBurst/Chunk", "NativeFieldInfoPtr_QueryPositions"),
+        ("QuadrillionCarrots.CarrotManagerBurst/Chunk", "NativeFieldInfoPtr_FieldId"),
+        ("QuadrillionCarrots.CarrotManagerBurst/Chunk", "NativeFieldInfoPtr_Rotation"),
+        ("QuadrillionCarrots.CarrotManagerBurst/Chunk", "NativeFieldInfoPtr_Scale"),
     };
 
     private sealed class Problem

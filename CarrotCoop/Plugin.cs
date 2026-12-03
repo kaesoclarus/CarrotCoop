@@ -23,6 +23,7 @@ public class Plugin : BasePlugin
     internal static float SendRate;
     internal static string GhostMaterialMode;
     internal static bool HarvestEnabled;
+    internal static bool LooseEnabled;
     internal static bool InvitesEnabled;
     internal static bool ProtectJoinerSave;
     internal static bool RobotsEnabled;
@@ -166,6 +167,16 @@ public class Plugin : BasePlugin
                 catch (Exception e) { Logger.LogError($"Harvest sync disabled, couldn't hook the game: {e.Message}"); }
             }
         }
+        if (HarvestEnabled && Config.Bind("Sync", "LooseCarrots", true,
+                "Share dug-up carrots lying on the ground: everyone sees them, and whoever collects one takes it for everyone.").Value)
+        {
+            if (!compat.Ok(Compat.LooseFeature)) Logger.LogWarning("Loose carrots aren't shared (game changed).");
+            else
+            {
+                try { LooseCarrots.Register(Reliable); LooseEnabled = true; }
+                catch (Exception e) { Logger.LogError($"Loose carrot sharing disabled: {e.Message}"); }
+            }
+        }
         if (Config.Bind("Sync", "Economy", true, "Share coins, keys, mandragoras and upgrade levels (team wallet).").Value)
         {
             if (!compat.Ok(Compat.Economy)) Logger.LogWarning("Economy sync disabled (game changed).");
@@ -269,7 +280,7 @@ public class Plugin : BasePlugin
                        $"economy sync {(EconomyEnabled ? "on" : "off")}, unlock sync {(UnlocksEnabled ? "on" : "off")}");
     }
 
-    internal const string Version = "0.11.3";
+    internal const string Version = "0.12.0";
 
     /// <summary>The game's code and Unity's (the interop assemblies), as opposed to .NET, BepInEx and Harmony.</summary>
     internal static bool IsGameAssembly(System.Reflection.Assembly a)
@@ -377,6 +388,12 @@ internal static class PlayerUpdatePatch
             {
                 try { HarvestSync.Tick(); }
                 catch (Exception e) { _harvestFailed = true; Plugin.Logger.LogError($"Harvest sync stopped: {e}"); Hud.Show("CarrotCoop: carrot sync stopped after an error (see log).", warn: true, seconds: 15); }
+            }
+
+            if (Plugin.LooseEnabled)
+            {
+                try { LooseCarrots.Tick(); }
+                catch (Exception e) { Plugin.LooseEnabled = false; LooseCarrots.Stop(); Plugin.Logger.LogError($"Loose carrot sharing stopped: {e}"); }
             }
 
             if (Plugin.EconomyEnabled && !_economyFailed)

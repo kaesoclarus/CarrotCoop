@@ -15,6 +15,7 @@
     <Compile Include="..\CarrotCoop\BoxTable.cs" Link="BoxTable.cs" />
     <Compile Include="..\CarrotCoop\CreatureTable.cs" Link="CreatureTable.cs" />
     <Compile Include="..\CarrotCoop\FieldBook.cs" Link="FieldBook.cs" />
+    <Compile Include="..\CarrotCoop\LooseWire.cs" Link="LooseWire.cs" />
     <Compile Include="..\CarrotCoop\Smoothing.cs" Link="Smoothing.cs" />
     <Reference Include="$(BepInExDir)\core\BepInEx.Core.dll" />
   </ItemGroup>

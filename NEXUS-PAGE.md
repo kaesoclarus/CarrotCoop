@@ -5,7 +5,7 @@ The description below says the mod works with the full game. Before uploading, c
 version below if that needed a new build.
 
 **Name:** CarrotCoop - Co-op Multiplayer
-**Version:** 0.11.2
+**Version:** 0.12.0
 **Category:** Gameplay (or Multiplayer, if the game page has one)
 **Summary (short description, ~250 chars):**
 Play Quadrillion Carrots together: up to 4 players over Steam. Invite friends or join from Steam. Shared harvest,
@@ -17,7 +17,7 @@ their own copy of the game.
 **Permissions (suggested):** source is MIT on GitHub; allow others to use/modify with credit. Bundled BepInEx and
 tools keep their own licences (see THIRD-PARTY-NOTICES.md).
 
-**File to upload:** `dist/CarrotCoop.zip` (main file). Mark it as the main file, version 0.11.2.
+**File to upload:** `dist/CarrotCoop.zip` (main file). Mark it as the main file, version 0.12.0.
 
 ---
 
@@ -45,8 +45,8 @@ This is version 0.11. It was made on the demo and tested there with simulated pl
 [*][b]Robots:[/b] only the host's game runs them (so they don't earn several times over); others see them follow along, and anyone can carry one.
 [*][b]Tutorial:[/b] what anyone does towards an objective counts for everyone.
 [*][b]Joining late:[/b] a joiner gets the host's whole progress.
+[*][b]Loose carrots:[/b] what anyone digs up lies on the ground for everyone, and whoever collects a carrot takes it for everyone.
 [/list]
-Loose (dug-up) carrots stay per player on purpose.
 
 [size=4][b]Your save is safe[/b][/size]
 When you join someone, your own save is set aside and put back the next time you start the game. Or, in the player list (F9), choose to keep the co-op world as your save instead (your old one is kept beside it). CarrotCoop also keeps the last 5 backups of your save.

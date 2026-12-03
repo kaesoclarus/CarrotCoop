@@ -88,6 +88,7 @@ internal static class Program
         BoxRules();
         BoxSimulation();
         CreatureRules();
+        LooseCarrots();
         FieldCounts();
         Smoothness();
         Kicking();
@@ -332,6 +333,37 @@ internal static class Program
         var rough = Playback(0.15, 0.1, 2);
         Check(rough.Delay > 0.15 && rough.Delay <= Smoothing.Max && rough.Starved < 0.03,
             $"Jitter up to 150 ms and 10% loss: waits longer ({rough.Delay * 1000:0} ms), hitches {rough.Starved:P1}");
+    }
+
+    private static void LooseCarrots()
+    {
+        Console.WriteLine("-- Loose carrots");
+        var recs = Enumerable.Range(0, 70).Select(i => new LooseRec
+        {
+            Id = 100000 + i, Field = (short)(i % 7), X = i * 1.5f, Y = -3.25f, Z = 1000.125f + i,
+            Qx = 0.1f, Qy = -0.7f, Qz = 0.2f, Qw = 0.67f, Scale = 1.234f,
+        }).ToList();
+        var packets = LooseWire.EncodeLanded(42, recs);
+        Check(packets.Count > 1 && packets.All(p => p.Length <= LooseWire.MaxBytes), $"70 landed carrots split into {packets.Count} packets that fit");
+        var back = new List<LooseRec>();
+        foreach (var p in packets)
+            if (LooseWire.TryDecodeLanded(p, out var key, out var part) && key == 42) back.AddRange(part);
+        bool same = back.Count == recs.Count && back.Zip(recs).All(t =>
+            t.First.Id == t.Second.Id && t.First.Field == t.Second.Field && t.First.X == t.Second.X && t.First.Z == t.Second.Z &&
+            Math.Abs(t.First.Qy - t.Second.Qy) < 0.001f && Math.Abs(t.First.Scale - t.Second.Scale) < 0.001f);
+        Check(same, "Landed carrots round-trip (position exact, rotation and size close)");
+        Check(!LooseWire.TryDecodeLanded(packets[0][..^3], out _, out _), "A cut-off landed packet is rejected");
+
+        var ids = Enumerable.Range(5, 500).ToList();
+        var idPackets = LooseWire.EncodeIds(-7, ids);
+        var idsBack = new List<int>();
+        foreach (var p in idPackets) if (LooseWire.TryDecodeIds(p, out var key, out var part) && key == -7) idsBack.AddRange(part);
+        Check(idPackets.All(p => p.Length <= LooseWire.MaxBytes) && idsBack.SequenceEqual(ids), "Gone carrots round-trip in packets that fit");
+
+        var claims = new LooseClaims();
+        Check(claims.Claim(1, 9, 0xA) && claims.Claim(1, 9, 0xA), "The first player to take a carrot keeps it (and may say so twice)");
+        Check(!claims.Claim(1, 9, 0xB), "A second player taking the same carrot is refunded");
+        Check(claims.Claim(2, 9, 0xB), "The same ID in another carrot manager is a different carrot");
     }
 
     private static void FieldCounts()

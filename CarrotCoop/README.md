@@ -30,8 +30,10 @@ their own copy of the game.
 | Ping marker | Middle-click to mark where you're looking: a small diamond on everyone's screen with your name and the distance, shooter-style |
 | Joining | A joiner gets the host's wallet, upgrades, unlocks, harvested carrots, carrot boxes and tutorial progress |
 
-**Not shared:** Loose (dug-up) carrots
-and partial carrot damage stay per player on purpose. Your collector drones are your own and work in your game.
+| Loose carrots | Dug-up carrots lie on the ground in every game once they land; whoever collects one (player, robot or drone) takes it for everyone. If two players grab the same carrot at once, the later one gives it back |
+
+**Not shared:** carrots knocked out of someone's inventory (they have no ID) and partial carrot damage stay per
+player. Your collector drones are your own and work in your game.
 
 ## Install
 

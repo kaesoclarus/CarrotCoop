@@ -7,7 +7,8 @@ internal static partial class Compat
                           HudFeature = "Hud", Invites = "Invites", RobotsFeature = "Robots", PingsFeature = "Pings",
                           BoxesFeature = "Boxes", NoPauseFeature = "NoPause", CreaturesFeature = "Creatures",
                           FieldsFeature = "Fields", WorldPartsFeature = "WorldParts", RobotCarryFeature = "RobotCarry",
-                          MapFeature = "Map", SocialFeature = "Social", TutorialFeature = "Tutorial";
+                          MapFeature = "Map", SocialFeature = "Social", TutorialFeature = "Tutorial",
+                          LooseFeature = "LooseCarrots";
 
     /// <summary>Which feature a (top-level) class of the mod belongs to.</summary>
     internal static string FeatureOfClass(string name) => name switch
@@ -29,6 +30,7 @@ internal static partial class Compat
         "Social" => SocialFeature,
         "NoPause" or "NoPausePatches" => NoPauseFeature,
         "Pings" => PingsFeature,
+        "LooseCarrots" => LooseFeature,
         _ => Core,
     };
 }

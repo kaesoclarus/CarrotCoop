@@ -47,6 +47,10 @@ internal enum MsgType : byte
     Version = 37,       // each player's CarrotCoop version, to whoever they link to
     BoxPush = 38,       // joiner -> host: I'm walking into this free box (push it like the game would)
     TutorialRecord = 39, // tutorial objectives someone made progress on (relayed)
+    LooseLanded = 40,   // loose carrots that landed (or moved) in someone's game; the host passes them on
+    LooseGone = 41,     // loose carrots someone took; the host decides who was first and passes them on
+    LooseRefund = 42,   // host -> joiner: you also took carrots someone else got first, give that many back
+    LooseSync = 43,     // joiner -> host: send me the loose carrots lying in your world
 }
 
 /// <summary>Wire format for reliable messages and their acknowledgements.</summary>

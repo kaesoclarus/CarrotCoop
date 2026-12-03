@@ -35,7 +35,11 @@ start from: their own save is put back automatically next time they start the ga
 
 - [ ] Stand near each other. Each picks some carrots: they disappear in the other game too, without dropping loose
       carrots or paying the other player.
-- [ ] Each digs up loose carrots with the pitchfork and collects them: nothing changes in the other game.
+- [ ] One digs up carrots with the pitchfork: about a second after they land, they lie in the other game too, in the
+      same places.
+- [ ] The other vacuums them up: they disappear in the digger's game, and only the one who vacuumed gets them.
+- [ ] Both vacuum the same pile at once: afterwards your carrot counts add up to the pile, nobody got extra.
+- [ ] A joiner arriving late sees the host's loose carrots lying around.
 - [ ] The joiner's world shows the host's already-picked areas as empty from the start.
 
 ## 5. Team wallet

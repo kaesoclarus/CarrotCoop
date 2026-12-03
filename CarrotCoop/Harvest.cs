@@ -28,7 +28,7 @@ internal static unsafe class HarvestSync
     private static int _logBudget = 40;
 
     // Raw field offsets inside the IL2CPP Chunk object (read from the game's metadata at runtime).
-    private static int _offPersistentId = -1, _offQueryPositions = -1;
+    private static int _offPersistentId = -1, _offQueryPositions = -1, _offFieldId = -1, _offRotation = -1, _offScale = -1;
 
     private static int FieldOffset(Type t, string field)
     {
@@ -36,11 +36,14 @@ internal static unsafe class HarvestSync
         return (int)IL2CPP.il2cpp_field_get_offset((IntPtr)f.GetValue(null));
     }
 
-    private static void EnsureOffsets()
+    internal static void EnsureOffsets()
     {
         if (_offPersistentId >= 0) return;
         _offPersistentId = FieldOffset(typeof(Chunk), "PersistentId");
         _offQueryPositions = FieldOffset(typeof(Chunk), "QueryPositions");
+        _offFieldId = FieldOffset(typeof(Chunk), "FieldId");
+        _offRotation = FieldOffset(typeof(Chunk), "Rotation");
+        _offScale = FieldOffset(typeof(Chunk), "Scale");
         Plugin.Logger.LogInfo($"Chunk offsets: PersistentId=0x{_offPersistentId:X} QueryPositions=0x{_offQueryPositions:X}");
     }
 
@@ -52,13 +55,13 @@ internal static unsafe class HarvestSync
         return (*(IntPtr*)list, *(int*)(list + 8));
     }
 
-    private static int PersistentIdAt(Chunk chunk, int index)
+    internal static int PersistentIdAt(Chunk chunk, int index)
     {
         var (p, n) = NativeList(chunk, _offPersistentId);
         return p != IntPtr.Zero && index >= 0 && index < n ? ((int*)p)[index] : -1;
     }
 
-    private static Vector3 PositionAt(Chunk chunk, int index)
+    internal static Vector3 PositionAt(Chunk chunk, int index)
     {
         var (p, n) = NativeList(chunk, _offQueryPositions);
         if (p == IntPtr.Zero || index < 0 || index >= n) return default;
@@ -66,8 +69,69 @@ internal static unsafe class HarvestSync
         return new Vector3(f[0], f[1], f[2]);
     }
 
+    /// <summary>A carrot stored in a chunk, as a loose carrot record (field, pose, size).</summary>
+    internal static LooseRec EntryAt(Chunk chunk, int index)
+    {
+        EnsureOffsets();
+        var pos = PositionAt(chunk, index);
+        var r = new LooseRec { Id = PersistentIdAt(chunk, index), X = pos.x, Y = pos.y, Z = pos.z, Qw = 1, Scale = 1 };
+        var (fp, fn) = NativeList(chunk, _offFieldId);
+        if (fp != IntPtr.Zero && index < fn) r.Field = (short)((int*)fp)[index];
+        var (rp, rn) = NativeList(chunk, _offRotation);
+        if (rp != IntPtr.Zero && index < rn)
+        {
+            var q = (float*)rp + index * 4;
+            r.Qx = q[0]; r.Qy = q[1]; r.Qz = q[2]; r.Qw = q[3];
+        }
+        var (sp, sn) = NativeList(chunk, _offScale);
+        if (sp != IntPtr.Zero && index < sn) r.Scale = ((float*)sp)[index];
+        return r;
+    }
+
+    internal static int CountIn(Chunk chunk)
+    {
+        EnsureOffsets();
+        return NativeList(chunk, _offPersistentId).Length;
+    }
+
+    internal static IEnumerable<KeyValuePair<int, CarrotManagerBurst>> AllManagers => Managers;
+
+    /// <summary>The IDs of every carrot stored in a chunk (planted, and loose ones tucked away there).</summary>
+    internal static void IdsIn(Chunk chunk, HashSet<int> into)
+    {
+        EnsureOffsets();
+        var (p, n) = NativeList(chunk, _offPersistentId);
+        for (int i = 0; i < n; i++) into.Add(((int*)p)[i]);
+    }
+
+    /// <summary>
+    /// Make sure a carrot counts as collected here without telling anyone: take it out of the field if it's still
+    /// planted, else just mark it. For a loose carrot from another game, whose dig we may not have heard of yet.
+    /// </summary>
+    internal static void EnsureCollected(CarrotManagerBurst m, int id)
+    {
+        EnsureOffsets();
+        if (m._collectedCarrots.Contains(id)) return;
+        if (FindCarrot(m, id, null, out var chunk, out var index)) RemoveFromChunk(m, chunk, index);
+        else
+        {
+            _applying = true;
+            try { m._collectedCarrots.Add(id); }
+            finally { _applying = false; }
+        }
+    }
+
+    /// <summary>Take a carrot out of a chunk quietly (marked collected, chunk redrawn).</summary>
+    internal static void RemoveFromChunk(CarrotManagerBurst m, Chunk chunk, int index)
+    {
+        RemoveQuietly(m, chunk, index);
+        chunk.RenderCacheDirty = true;
+        chunk.SaveDirty = true;
+        DirtyChunks.Add((m, chunk));
+    }
+
     // Stable across processes (string.GetHashCode is randomized per run in .NET).
-    private static int KeyOf(CarrotManagerBurst m)
+    internal static int KeyOf(CarrotManagerBurst m)
     {
         unchecked
         {
@@ -139,7 +203,7 @@ internal static unsafe class HarvestSync
     }
 
     /// <summary>Find a planted carrot by ID in the loaded chunks (raw memory scan; fast).</summary>
-    private static bool FindCarrot(CarrotManagerBurst m, int id, Vector2Int? hint, out Chunk chunk, out int index)
+    internal static bool FindCarrot(CarrotManagerBurst m, int id, Vector2Int? hint, out Chunk chunk, out int index)
     {
         chunk = null; index = -1;
         if (hint.HasValue)
@@ -156,7 +220,7 @@ internal static unsafe class HarvestSync
         return false;
     }
 
-    private static int IndexOfId(Chunk c, int id)
+    internal static int IndexOfId(Chunk c, int id)
     {
         var (p, n) = NativeList(c, _offPersistentId);
         for (int i = 0; i < n; i++) if (((int*)p)[i] == id) return i;
@@ -187,6 +251,7 @@ internal static unsafe class HarvestSync
         var coord = chunk != null ? chunk.Coordinate : new Vector2Int(int.MinValue, int.MinValue);
         _pendingChunk = null;
         SendHarvest(m, id, coord, pos);
+        if (Plugin.LooseEnabled) { try { LooseCarrots.OnDug(KeyOf(m), id); } catch { } }
     }
 
     private static void SendHarvest(CarrotManagerBurst manager, int id, Vector2Int coord, Vector3 pos)
@@ -363,7 +428,7 @@ internal static unsafe class HarvestSync
         return true;
     }
 
-    private static Chunk FindChunk(CarrotManagerBurst m, Vector2Int coord)
+    internal static Chunk FindChunk(CarrotManagerBurst m, Vector2Int coord)
     {
         var list = m._chunkList;
         for (int i = 0; i < list.Count; i++)
@@ -375,7 +440,11 @@ internal static unsafe class HarvestSync
         return null;
     }
 
-    internal static void OnManagerUpdate(CarrotManagerBurst m) => Register(m);
+    internal static void OnManagerUpdate(CarrotManagerBurst m)
+    {
+        Register(m);
+        if (Plugin.LooseEnabled) LooseCarrots.AfterManagerUpdate(m, KeyOf(m)); // catches its own errors
+    }
 
     // ---- Join snapshot: the host's whole collected set -------------------------------------------
     //

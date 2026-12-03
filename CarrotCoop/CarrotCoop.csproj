@@ -18,6 +18,7 @@
     <Reference Include="$(BepInExDir)\core\Il2CppInterop.Common.dll" Private="false" />
     <Reference Include="$(BepInExDir)\core\0Harmony.dll" Private="false" />
     <Reference Include="$(BepInExDir)\interop\Il2Cppmscorlib.dll" Private="false" />
+    <Reference Include="$(BepInExDir)\interop\Il2CppSystem.Core.dll" Private="false" />
     <Reference Include="$(BepInExDir)\interop\UnityEngine.CoreModule.dll" Private="false" />
     <Reference Include="$(BepInExDir)\interop\UnityEngine.PhysicsModule.dll" Private="false" />
     <Reference Include="$(BepInExDir)\interop\Assembly-CSharp.dll" Private="false" />
