@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Dev tool, not shipped: checks a built CarrotCoop.dll against a game's interop folder (see Program.cs). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <RollForward>Major</RollForward>
+    <BepInExDir>D:\SteamLibrary\steamapps\common\Quadrillion Carrots Demo\BepInEx</BepInExDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\CarrotCoop\CompatFeatures.cs" Link="CompatFeatures.cs" />
+    <Reference Include="$(BepInExDir)\core\Mono.Cecil.dll" />
+  </ItemGroup>
+</Project>

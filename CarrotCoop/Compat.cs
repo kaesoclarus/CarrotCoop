@@ -14,39 +14,13 @@ namespace CarrotCoop;
 /// update that renames or removes one shows up here by name, and only the feature that needs it is switched
 /// off, instead of the mod crashing the first time that code runs.
 /// </summary>
-internal static class Compat
+internal static partial class Compat
 {
-    internal const string Core = "Core", Harvest = "Harvest", Economy = "Economy", Unlocks = "Unlocks", Ghost = "Ghost",
-                          HudFeature = "Hud", Invites = "Invites", RobotsFeature = "Robots", PingsFeature = "Pings",
-                          BoxesFeature = "Boxes", NoPauseFeature = "NoPause", CreaturesFeature = "Creatures",
-                          FieldsFeature = "Fields", WorldPartsFeature = "WorldParts", RobotCarryFeature = "RobotCarry",
-                          MapFeature = "Map", SocialFeature = "Social", TutorialFeature = "Tutorial";
-
     /// <summary>Which feature a class of the mod belongs to.</summary>
     private static string FeatureOf(Type t)
     {
         while (t.DeclaringType != null) t = t.DeclaringType; // closures and lambdas belong to their outer class
-        return t.Name switch
-        {
-            "HarvestSync" or "HarvestPatches" => Harvest,
-            "Economy" => Economy,
-            "Unlocks" => Unlocks,
-            "Ghost" or "Figure" => Ghost,
-            "Hud" or "HudView" or "NameTag" or "StatusPanel" => HudFeature,
-            "Invites" => Invites,
-            "Robots" => RobotsFeature,
-            "Boxes" or "BoxPatches" => BoxesFeature,
-            "Creatures" => CreaturesFeature,
-            "Fields" => FieldsFeature,
-            "WorldParts" => WorldPartsFeature,
-            "Tutorial" or "TutorialPatches" => TutorialFeature,
-            "RobotCarry" => RobotCarryFeature,
-            "MapMarkers" => MapFeature,
-            "Social" => SocialFeature,
-            "NoPause" or "NoPausePatches" => NoPauseFeature,
-            "Pings" => PingsFeature,
-            _ => Core,
-        };
+        return FeatureOfClass(t.Name);
     }
 
     public sealed class Result
