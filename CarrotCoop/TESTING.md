@@ -1,7 +1,8 @@
 # CarrotCoop: first co-op session checklist
 
-About 20–30 minutes. Do the steps in order; each one checks something that hasn't been tried with two real players
-yet. Press **F8** any time to see the status panel (who's connected, ping, team wallet, sync counts).
+About 30–40 minutes. Do the steps in order; each one checks something that hasn't been tried with two real players
+yet (joining, seeing each other and picking carrots were tried with 0.11.1 on the demo). Press **F8** any time to
+see the status panel (who's connected, ping, team wallet, sync counts).
 
 **Host** = the player whose world you play in. **Joiner** = the friend joining. The joiner should note which save they
 start from: their own save is put back automatically next time they start the game (step 11 checks that).
@@ -13,6 +14,8 @@ start from: their own save is put back automatically next time they start the ga
 ## 2. Join through Steam
 
 - [ ] Host starts the game and loads the world. Message: "friends can join you from their Steam friends list".
+- [ ] Host: F9 → **Invite friends**. Steam's invite window opens (or a list of online friends). Invite the joiner:
+      they get a Steam invite, and accepting it starts the game and joins. (If you test this, skip the next step.)
 - [ ] Joiner: in the Steam friends list, right-click the host → **Join Game** (game closed is fine, Steam starts it).
       If "Join Game" isn't there, start the game, load any world, and wait for the green "...is hosting CarrotCoop.
       Press F7" line, then press F7.
@@ -30,7 +33,9 @@ start from: their own save is put back automatically next time they start the ga
 
 ## 4. Carrots
 
-- [ ] Stand near each other. Each picks some carrots: they disappear in the other game too.
+- [ ] Stand near each other. Each picks some carrots: they disappear in the other game too, without dropping loose
+      carrots or paying the other player.
+- [ ] Each digs up loose carrots with the pitchfork and collects them: nothing changes in the other game.
 - [ ] The joiner's world shows the host's already-picked areas as empty from the start.
 
 ## 5. Team wallet
@@ -39,7 +44,10 @@ start from: their own save is put back automatically next time they start the ga
 - [ ] Both buy something cheap at the same moment (count down "3, 2, 1"): totals still match on both; if it was
       more than the team had, a message says it was overspent and will be paid back.
 
-## 6. Upgrades and unlocks
+## 6. Upgrades, unlocks and the tutorial
+
+- [ ] (New save) One player does a tutorial objective (collect carrots, sell them, visit a place...): it counts in the
+      other's tutorial too.
 
 - [ ] One player buys an upgrade: the other has it too, without paying.
 - [ ] One player unlocks something (gate, zone, teleport, tool slot...): it's unlocked in the other game.
@@ -55,6 +63,7 @@ start from: their own save is put back automatically next time they start the ga
 - [ ] One player wakes a mandragora: the other sees it run. Then the other hits it: it now flees from them.
 - [ ] Catch it: it's gone in the other game too, and only the catcher gets it.
 - [ ] Make an explosive carrot chase you: the other sees it, and sees it explode or die.
+- [ ] Let one explode near the other player: they hear it, see it, and get thrown about.
 
 ## 8. Robots (if the host has one)
 
@@ -70,6 +79,7 @@ start from: their own save is put back automatically next time they start the ga
 - [ ] Each fills up until a box pops out: the other sees it fall and come to rest in the same place.
 - [ ] The joiner picks up a box (there's a tiny delay), carries it: the host sees it in front of their ghost. Throw it.
 - [ ] Count down and both grab the same box: exactly one gets it.
+- [ ] The joiner walks into a box lying on the ground: it gets pushed, in both games.
 - [ ] Each sells a box, by hand and by throwing it into the sell point: it's gone for both, paid once.
 - [ ] The host's robot picks up and sells a box: it disappears for the joiner too.
 - [ ] The joiner quits while carrying a box: within about 30 seconds it drops in the host's world.
@@ -86,6 +96,8 @@ start from: their own save is put back automatically next time they start the ga
 - [ ] Joiner quits the game: the host sees "...disconnected".
 - [ ] Joiner starts the game again: message "restored your own save", and their world is as before joining.
 - [ ] Joiner joins again: syncs again.
+- [ ] Optional: joiner opens F9 and switches *"Next launch"* to *"keep this world as your save"*, quits and restarts:
+      the co-op world is now their save, and `your-old-World-<date>.bin` is next to it in the save folder.
 
 ## After the session
 

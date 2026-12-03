@@ -4,16 +4,19 @@ An unofficial co-op mod for **Quadrillion Carrots**: play together with up to 4 
 host raises the limit). One player hosts; friends join from their Steam friends list. No port forwarding, no
 settings to edit.
 
-> **Early version (0.9).** Tested on the demo with simulated players; real multiplayer sessions are just starting.
-> Expect rough edges and please report what you find. A fan project, not made or supported by the game's developers.
-> Every player needs their own copy of the game.
+> **Early version (0.11).** Made on the demo and tested there with simulated players and real two-PC sessions over
+> Steam. The full game (out 3 December 2026) gets checked on release day. Expect rough edges and please report what
+> you find. A fan project, not made or supported by the game's developers. Every player needs their own copy of the
+> game, and everyone in a game needs the same edition (all the full game, or all the demo).
 
 ## What's shared
 
 - **Players:** everyone sees the others as little farmers in their own colour, with their tool and Steam name, also on
-  the map. Pings, waypoints, quick chat and a player list.
+  the map, moving smoothly even on a shaky connection. Pings, waypoints, quick chat and a player list.
+- **Inviting:** the host invites Steam friends from the player list (F9); friends can also join from Steam.
 - **Field progress:** every carrot anyone sells counts, so fields complete for everyone.
 - **World:** collectables, energy balls, elevators, doors, fountains.
+- **Tutorial:** what anyone does towards a tutorial objective counts for everyone.
 - **Planted carrots:** a carrot anyone picks is gone for everyone.
 - **One team wallet:** coins, keys and mandragoras. Purchases at the same moment can't push it below zero.
 - **Upgrades and unlocks:** purchases, gates, zones, fields, teleports, tools, robots, sell points, chests, hatches, key
@@ -21,8 +24,10 @@ settings to edit.
 - **Used-up things:** pulled props.
 - **Creatures:** the same mandragoras and explosive carrots for everyone, seen fleeing and chasing.
 - **Robots:** only the host's game runs them; everyone else sees them follow along.
-- **Joining late:** a joiner gets the host's whole progress. Your own save is set aside and put back next launch.
-- **Carrot boxes:** everyone sees, carries, throws and sells the same boxes.
+- **Joining late:** a joiner gets the host's whole progress. Your own save is set aside and put back next launch,
+  unless you choose to keep the co-op world as your save.
+- **Carrot boxes:** everyone sees, carries, throws, pushes and sells the same boxes.
+- **Explosions:** another player's explosive carrot throws you about if you're close, as it would alone.
 
 Loose carrots stay per player on purpose.
 
@@ -59,6 +64,21 @@ dotnet run --project CarrotCoop.Tests -c Release -p:BepInExDir="<game folder>\Be
 
 `CarrotBots` is a test tool: fake players that join your game over UDP (see `Bot-Test.ps1`), a scripted carrot box test
 (`--boxtest`), and a fake host to try the joining side alone (`--fakehost`).
+
+### After a game update
+
+The mod uses the game's own classes, so a game update can rename or remove something it needs. In game, the mod then
+switches off only the affected features and names what's missing in the log. To see it before launching:
+
+```powershell
+.\Install.ps1                 # regenerates the interop files for the new game version
+.\Check-Compat.ps1            # builds the mod and checks it against them (-GameDir to pick an install)
+```
+
+`Check-Compat.ps1` runs `CompatCheck` (a dev tool, not shipped), which checks every game type, method, field and Harmony
+patch target the mod uses against the game's `BepInEx\interop` folder. For anything missing it names the mod feature
+that needs it and suggests what it became: a changed signature, a renamed member with the same signature, or a class
+that moved.
 
 ## Licence
 

@@ -1,7 +1,7 @@
 # CarrotCoop
 
-An unofficial co-op mod for **Quadrillion Carrots** (tested on the demo, Unity 6000.5) for **up to 4 players**
-(configurable up to 8). It's a fan project: not made or supported by the game's developers. Every player needs
+An unofficial co-op mod for **Quadrillion Carrots** (version 0.11; made and tested on the demo, Unity 6000.5; the
+full game is checked on its release day) for **up to 4 players** (configurable up to 8). It's a fan project: not made or supported by the game's developers. Every player needs
 their own copy of the game.
 
 ## What's shared
@@ -28,7 +28,7 @@ their own copy of the game.
 | Smoothness | Other players are shown just far enough behind to stay smooth on their connection |
 | Waypoint | **Shift + ping** sets one that stays, also on the map; Shift + ping near it takes it away |
 | Ping marker | Middle-click to mark where you're looking: a small diamond on everyone's screen with your name and the distance, shooter-style |
-| Joining | A joiner gets the host's wallet, upgrades, unlocks, harvested carrots and carrot boxes |
+| Joining | A joiner gets the host's wallet, upgrades, unlocks, harvested carrots, carrot boxes and tutorial progress |
 
 **Not shared:** Loose (dug-up) carrots
 and partial carrot damage stay per player on purpose. Your collector drones are your own and work in your game.
@@ -40,9 +40,17 @@ You need Windows and the game installed through Steam. Nothing else to download.
 1. Close the game.
 2. Right-click `CarrotCoop.zip` → **Extract All**.
 3. In the extracted folder, double-click **Install CarrotCoop**. (If Windows warns about it, choose *More info* →
-   *Run anyway*.) It finds the game through Steam, or asks you for the game folder.
-   The first install takes a few minutes: it generates the files BepInEx needs from your own copy of the game.
+   *Run anyway*.) It finds the game through Steam (the full game if you have both it and the demo), or asks you for
+   the game folder. The first install takes a few minutes: it generates the files BepInEx needs from your own copy
+   of the game.
 4. Done. Start the game from Steam as usual.
+
+If the installer warns that the **Unity version differs** (a game update moved to a newer Unity), start the game once
+from Steam and let it reach the main menu (BepInEx downloads what it needs for that Unity version, which takes a
+minute), close it, then run **Install CarrotCoop** again.
+
+**Demo and full game:** install into each one you play; they're separate folders. Everyone in a game needs the same
+edition. Progress doesn't carry over between them: the full game starts a fresh save.
 
 **Updating:** got a newer CarrotCoop zip? Do the same again. It only takes a few seconds (unless the game itself has
 updated, then it redoes the setup).
@@ -56,7 +64,9 @@ No settings to edit. Everyone needs to be Steam friends with the host, have Carr
 edition of the game (all the demo, or all the full game). One player hosts; up to 3 friends join them.
 
 1. **The host** starts the game and loads into the world they want to share. A message says friends can join.
-2. **The friend joins**, either way:
+2. **The friend joins**, any of these ways:
+   - **Invited:** the host presses **F9** and picks **Invite friends** (Steam's invite window opens; with the Steam
+     overlay off, a list of online friends appears instead). The friend accepts in Steam.
    - **From Steam:** in the Steam friends list, right-click the host and choose **Join Game**. If the game isn't
      running, Steam starts it; load into a world and it connects.
    - **In game:** start the game and load into a world. When a friend is hosting, a green line says
@@ -72,7 +82,12 @@ your world, the menu pauses as usual.
 
 **Your own save stays yours.** Joining copies the host's progress into your game while you play, but the moment
 you join, CarrotCoop sets your own save aside and puts it back the next time you start the game (you'll see a
-message). The host's save is the one that keeps the co-op progress. CarrotCoop also keeps the last 5 copies of your
+message). The host's save is the one that keeps the co-op progress.
+
+**Or keep the co-op world:** while joined, the player list (**F9**) has a line *"Next launch: back to your own
+world"*. Select it and press Enter to switch it to *"keep this world as your save"*: next launch, the co-op world becomes your save
+and your old one is kept beside it as `your-old-World-<date>.bin`. Useful when you always play in the same shared
+world, or the host can't be online. CarrotCoop also keeps the last 5 copies of your
 save from each launch, in `%USERPROFILE%\AppData\LocalLow\OWN IT SOLUTIONS\<game>\CarrotCoop`.
 
 The host only accepts Steam friends (set `AllowStrangers = true` to allow anyone). Everyone connects to the host,
