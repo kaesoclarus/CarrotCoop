@@ -12,7 +12,7 @@ namespace CarrotCoop;
 
 /// <summary>
 /// Shared world unlocks: purchases, gates, zones, fields, teleports, tools, robots, sell points, chests, great gates,
-/// elevator hatches, field key pillars and carrot vision.
+/// elevator hatches, field key pillars, carrot vision, and each mandragora placed in a teleport stone or teleport.
 ///
 /// Same approach as Economy: poll each object's own "unlocked/open" flag (no hooks), and when one flips on locally,
 /// send its stable save ID. The other game finds the object with the same ID and unlocks it through the game's own
@@ -30,9 +30,12 @@ internal static class Unlocks
         public byte Code;
         public string Name;
         public Il2CppSystem.Type Type;            // null for non-object kinds (tools, carrot vision)
-        public Func<Component, bool> IsDone;
-        public Action<Component> Apply;
+        public Func<Component, int, bool> IsDone; // int: the slot, for objects with several (-1 otherwise)
+        public Action<Component, int> Apply;
+        public Func<Component, int> Slots;         // null: one key per object; else one key per slot, "<id>|<slot>"
     }
+
+    private const string SlotMark = "|";
 
     private static readonly List<Kind> Kinds = new();
     private static readonly Dictionary<byte, Kind> KindByCode = new();
@@ -55,11 +58,35 @@ internal static class Unlocks
         var k = new Kind
         {
             Code = code, Name = name, Type = Il2CppType.Of<T>(),
-            IsDone = c => isDone(c.Cast<T>()),
-            Apply = c => apply(c.Cast<T>()),
+            IsDone = (c, _) => isDone(c.Cast<T>()),
+            Apply = (c, _) => apply(c.Cast<T>()),
         };
         Kinds.Add(k);
         KindByCode[code] = k;
+    }
+
+    /// <summary>
+    /// An object that fills up step by step (mandragoras placed in a teleport one at a time). Each step is shared
+    /// like an unlock of its own: step i is done once the object has more than i, and applying it raises it to i+1.
+    /// </summary>
+    private static void AddSlots<T>(byte code, string name, Func<T, int> slots, Func<T, int> filled, Action<T, int> fillTo)
+        where T : Component
+    {
+        var k = new Kind
+        {
+            Code = code, Name = name, Type = Il2CppType.Of<T>(),
+            Slots = c => slots(c.Cast<T>()),
+            IsDone = (c, slot) => filled(c.Cast<T>()) > slot,
+            Apply = (c, slot) => fillTo(c.Cast<T>(), slot + 1),
+        };
+        Kinds.Add(k);
+        KindByCode[code] = k;
+    }
+
+    private static int SlotOf(string id)
+    {
+        int i = id.LastIndexOf(SlotMark, StringComparison.Ordinal);
+        return i >= 0 && int.TryParse(id.AsSpan(i + 1), out var n) ? n : -1;
     }
 
     public static void Register(ReliableChannel ch)
@@ -99,6 +126,21 @@ internal static class Unlocks
             s.Removed = true;
             m.Restore(s);
         });
+        // Teleports opened with mandragoras, one placed at a time: a stone each, or several into one teleport. The
+        // teleport itself opens by itself once all are in (stones) or is shared as kind 6 (purchasable).
+        Add<TeleportStone>(17, "teleport-stone", s => s.IsActivated, s => s.ApplyState(true));
+        AddSlots<TeleportPurchasable>(18, "teleport-mandragora",
+            t => t._activations?.Length ?? 0,
+            t => t._isPurchased ? int.MaxValue : t._mandragoraCount,
+            (t, n) =>
+            {
+                // What the game does when loading a save with n placed, minus buying it (kind 6 shares that).
+                var acts = t._activations;
+                if (t._isPurchased || acts == null || t._mandragoraCount >= n) return;
+                t._mandragoraCount = Math.Min(n, acts.Length);
+                for (int i = 0; i < acts.Length; i++)
+                    if (acts[i] != null) acts[i].SetActive(i < t._mandragoraCount);
+            });
         // Non-object kinds: handled specially in Poll/ApplyOne.
         KindByCode[100] = new Kind { Code = 100, Name = "tool" };
         KindByCode[101] = new Kind { Code = 101, Name = "carrot-vision" };
@@ -137,12 +179,18 @@ internal static class Unlocks
             {
                 var c = o.TryCast<Component>();
                 if (c == null || !c.gameObject.scene.IsValid()) continue; // skip prefabs/assets
-                var key = (k.Code, IdOf(c));
-                if (Objects.TryGetValue(key, out var old) && old != null && !old.WasCollected && old.Pointer == c.Pointer) continue;
-                Objects[key] = c;
-                found++;
-                // New object: record its current state without sending (that's the save loading, not a purchase).
-                if (Safe(() => k.IsDone(c))) Done.Add(key);
+                string id = IdOf(c);
+                int slots = k.Slots == null ? 1 : Math.Clamp(SafeInt(() => k.Slots(c)), 0, 64);
+                for (int slot = k.Slots == null ? -1 : 0; slot < (k.Slots == null ? 0 : slots); slot++)
+                {
+                    var key = (k.Code, slot < 0 ? id : id + SlotMark + slot);
+                    if (Objects.TryGetValue(key, out var old) && old != null && !old.WasCollected && old.Pointer == c.Pointer) continue;
+                    Objects[key] = c;
+                    found++;
+                    // New object: record its current state without sending (that's the save loading, not a purchase).
+                    int s = slot;
+                    if (Safe(() => k.IsDone(c, s))) Done.Add(key);
+                }
             }
         }
         if (found > 0)
@@ -163,6 +211,7 @@ internal static class Unlocks
     }
 
     private static bool Safe(Func<bool> f) { try { return f(); } catch { return false; } }
+    private static int SafeInt(Func<int> f) { try { return f(); } catch { return 0; } }
 
     /// <summary>The local player's selected tool, or null.</summary>
     internal static Tool CurrentTool()
@@ -227,7 +276,9 @@ internal static class Unlocks
         foreach (var (key, c) in Objects)
         {
             if (Done.Contains(key) || c == null || c.WasCollected) continue;
-            if (!Safe(() => KindByCode[key.Item1].IsDone(c))) continue;
+            var k = KindByCode[key.Item1];
+            int slot = k.Slots == null ? -1 : SlotOf(key.Item2);
+            if (!Safe(() => k.IsDone(c, slot))) continue;
             Done.Add(key);
             Announce(key);
         }
@@ -304,7 +355,8 @@ internal static class Unlocks
         else
         {
             if (!Objects.TryGetValue(key, out var c) || c == null || c.WasCollected) return false;
-            apply = () => k.Apply(c);
+            int slot = k.Slots == null ? -1 : SlotOf(key.Item2);
+            apply = () => k.Apply(c, slot);
         }
 
         try { Economy.WithoutCharges(apply); }

@@ -20,7 +20,7 @@ settings to edit.
 - **Planted carrots:** a carrot anyone picks is gone for everyone.
 - **One team wallet:** coins, keys and mandragoras. Purchases at the same moment can't push it below zero.
 - **Upgrades and unlocks:** purchases, gates, zones, fields, teleports, tools, robots, sell points, chests, hatches, key
-  pillars, carrot vision.
+  pillars, carrot vision, mandragoras placed in teleports.
 - **Used-up things:** pulled props.
 - **Creatures:** the same mandragoras and explosive carrots for everyone, seen fleeing and chasing.
 - **Robots:** only the host's game runs them; everyone else sees them follow along.

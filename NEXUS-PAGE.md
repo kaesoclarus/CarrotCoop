@@ -5,7 +5,7 @@ The description below says the mod works with the full game. Before uploading, c
 version below if that needed a new build.
 
 **Name:** CarrotCoop - Co-op Multiplayer
-**Version:** 0.11.1
+**Version:** 0.11.2
 **Category:** Gameplay (or Multiplayer, if the game page has one)
 **Summary (short description, ~250 chars):**
 Play Quadrillion Carrots together: up to 4 players over Steam. Invite friends or join from Steam. Shared harvest,
@@ -17,7 +17,7 @@ their own copy of the game.
 **Permissions (suggested):** source is MIT on GitHub; allow others to use/modify with credit. Bundled BepInEx and
 tools keep their own licences (see THIRD-PARTY-NOTICES.md).
 
-**File to upload:** `dist/CarrotCoop.zip` (main file). Mark it as the main file, version 0.11.1.
+**File to upload:** `dist/CarrotCoop.zip` (main file). Mark it as the main file, version 0.11.2.
 
 ---
 
@@ -37,7 +37,7 @@ This is version 0.11. It was made on the demo and tested there with simulated pl
 [*][b]Talking without voice:[/b] middle-click drops a "look here" marker, Shift + middle-click a waypoint, F6 quick chat with gestures, F9 the player list.
 [*][b]Planted carrots:[/b] a carrot anyone picks is gone for everyone.
 [*][b]Team wallet:[/b] coins, keys and mandragoras are shared. Two purchases at the same moment can't push it below zero.
-[*][b]Upgrades and unlocks:[/b] buying something gives it to everyone (paid once). Gates, zones, fields, teleports, tools, robots, sell points, chests, hatches, key pillars, carrot vision.
+[*][b]Upgrades and unlocks:[/b] buying something gives it to everyone (paid once). Gates, zones, fields, teleports, tools, robots, sell points, chests, hatches, key pillars, carrot vision, mandragoras placed in teleports.
 [*][b]Field progress:[/b] every carrot anyone sells counts, so fields, key pillars and zones complete for everyone.
 [*][b]World:[/b] collectables, energy balls, elevators, doors, fountains, pulled props.
 [*][b]Creatures:[/b] the same mandragoras and explosive carrots for everyone, seen fleeing and chasing. Explosions throw nearby players about.

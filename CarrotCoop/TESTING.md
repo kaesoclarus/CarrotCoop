@@ -51,6 +51,8 @@ start from: their own save is put back automatically next time they start the ga
 
 - [ ] One player buys an upgrade: the other has it too, without paying.
 - [ ] One player unlocks something (gate, zone, teleport, tool slot...): it's unlocked in the other game.
+- [ ] One player puts a mandragora into a teleport stone (or a teleport that takes several): the other sees it there
+      too, and the teleport opens for both once the last one is in.
 
 - [ ] Both sell carrots from the same field: both see the same field progress. Complete it: for both, one key.
 - [ ] Open a door, use an elevator and a fountain, pick up a collectable: the same in the other game. The fountain's bonus

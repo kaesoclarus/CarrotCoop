@@ -13,7 +13,7 @@ their own copy of the game.
 | Planted carrots | A carrot anyone picks disappears for everyone |
 | Coins, keys, mandragoras | One team wallet. Everyone's earning and spending adds up |
 | Upgrades | Buying an upgrade gives it to everyone (it's paid for once) |
-| World unlocks | Purchases, gates, zones, fields, teleports, tools, robots, sell points, chests, great gates, elevator hatches, key pillars, carrot vision |
+| World unlocks | Purchases, gates, zones, fields, teleports, tools, robots, sell points, chests, great gates, elevator hatches, key pillars, carrot vision, and every mandragora placed in a teleport stone or teleport (so nobody pays for the same stone twice) |
 | Used-up things | Pulled props are gone for everyone |
 | Creatures | Mandragoras and explosive carrots are the same ones in the same places for everyone, and you see them flee from or chase the player who woke them. Killed, caught or exploded: gone for everyone; whoever did it gets the loot |
 | Robots | Only the host's game runs robots; everyone else sees them follow the host's (wheels and digging animated), so they don't earn several times over |
