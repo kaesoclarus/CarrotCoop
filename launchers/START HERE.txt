@@ -1,21 +1,35 @@
 CarrotCoop: co-op for Quadrillion Carrots (up to 4 players)
 ============================================================
+Version 0.11.3, made for the full game. An unofficial fan mod.
+Every player needs their own copy of Quadrillion Carrots on Steam,
+and everyone playing together needs the same CarrotCoop version.
 
 INSTALL (once, and again whenever you get a newer CarrotCoop zip)
   1. Close the game.
-  2. Double-click "Install CarrotCoop".
+  2. Right-click the CarrotCoop zip > "Extract All" (don't run it from
+     inside the zip).
+  3. In the extracted folder, double-click "Install CarrotCoop".
      The first time it takes a few minutes. Updates take a few seconds.
      If Windows asks whether to run it, choose "More info" > "Run anyway".
+  4. When it says "Done! CarrotCoop is installed", start the game from
+     Steam as usual.
 
 PLAY TOGETHER
-  You all need to be Steam friends with the host and have CarrotCoop installed.
   - Host: start the game and load your world.
-  - Friends: in your Steam friends list, right-click the host > "Join Game".
-    (Or start the game, load any world, and press F7 when it says someone is hosting.)
-  Your own save is kept safe: it's put back the next time you start the game.
+  - Friends join in any of these ways:
+      * the host presses F9 > Invite friends, and you accept in Steam,
+      * in your Steam friends list, right-click the host > "Join Game",
+      * or start the game, load any world, and press F7 when it says
+        someone is hosting.
+  Joining gives you the host's world. Your own save is kept safe: it's put
+  back the next time you start the game (unless you choose in F9 to keep the
+  co-op world as your save).
 
 IN GAME
   Middle mouse click   drops a marker where you're looking, for everyone
+  Shift + middle click sets a waypoint for everyone
+  F6   quick chat and gestures
+  F9   player list: invite friends, see pings, find someone
   F8   shows who's connected, ping, and the team wallet
   F7   joins a friend who is hosting (when the green message shows)
 
