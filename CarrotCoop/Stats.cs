@@ -502,6 +502,9 @@ internal static class Stats
         return sb.ToString();
     }
 
+    /// <summary>Joiner: the host's world play time, from the table (0 until it arrives).</summary>
+    internal static double HostPlaySeconds => Plugin.Net.Mode == NetMode.Join && _table.Count > 0 ? _worldStats[WPlaySeconds] : 0;
+
     private static double[] ReadWorldNow() { ReadWorld(); return _worldStats; }
     private static string Trunc(string s, int n) => s.Length <= n ? s : s.Substring(0, n - 1) + ".";
 }

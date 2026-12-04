@@ -221,6 +221,10 @@ public class Plugin : BasePlugin
             {
                 Economy.Register(Reliable);
                 EconomyEnabled = true;
+                GuestInventory.Enabled = Config.Bind("Sync", "KeepGuestInventory", true,
+                    "When you join someone, keep the carrots (and ultimate charge) you carry in their world for the next time you " +
+                    "join them (BepInEx/config/CarrotCoop-guest-inventory.txt). Dropped if they start a new game.").Value;
+                try { GuestInventory.Init(BepInEx.Paths.ConfigPath); } catch (Exception e) { Logger.LogWarning($"Guest inventory: {e.Message}"); }
             }
         }
         // Before Unlocks, which leaves creatures alone when this is on.
@@ -364,7 +368,7 @@ public class Plugin : BasePlugin
                        $"economy sync {(EconomyEnabled ? "on" : "off")}, unlock sync {(UnlocksEnabled ? "on" : "off")}");
     }
 
-    internal const string Version = "0.17.3";
+    internal const string Version = "0.17.4";
 
     /// <summary>The game's code and Unity's (the interop assemblies), as opposed to .NET, BepInEx and Harmony.</summary>
     internal static bool IsGameAssembly(System.Reflection.Assembly a)
@@ -506,6 +510,7 @@ internal static class PlayerUpdatePatch
             {
                 try { Economy.Tick(__instance); }
                 catch (Exception e) { _economyFailed = true; Plugin.Logger.LogError($"Economy sync stopped: {e}"); Hud.Show("CarrotCoop: wallet/upgrade sync stopped after an error (see log).", warn: true, seconds: 15); }
+                try { GuestInventory.Tick(); } catch (Exception e) { Plugin.Logger.LogWarning($"Guest inventory: {e.Message}"); GuestInventory.Enabled = false; }
             }
 
             if (Plugin.UnlocksEnabled && !_unlocksFailed)

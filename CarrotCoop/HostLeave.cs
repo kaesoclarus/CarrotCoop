@@ -27,6 +27,7 @@ internal static class HostLeave
     /// <summary>Host: tell everyone we're leaving (quitting to the menu or closing the game).</summary>
     internal static void SayBye(string why)
     {
+        try { GuestInventory.Leaving(); } catch { } // joiner: keep what we carry for next time
         var net = Plugin.Net;
         if (net == null || net.Mode != NetMode.Host || net.Links.Count == 0 || _byeSent) return;
         _byeSent = true;

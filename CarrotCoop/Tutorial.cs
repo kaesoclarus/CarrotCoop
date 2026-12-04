@@ -21,7 +21,8 @@ internal static class Tutorial
 
     private static readonly Dictionary<(TutorialCondition, string), int> Pending = new();
     private static bool _applying, _stopped;
-    private static double _nextSend;
+    private static double _nextSend, _nextCatchUp;
+    private static IntPtr _caughtUpStep;
     private static int _logBudget = 20;
 
     private static ReliableChannel Channel => Plugin.Reliable;
@@ -50,11 +51,53 @@ internal static class Tutorial
 
     public static void Tick()
     {
+        if (!_stopped && Peer.Now >= _nextCatchUp)
+        {
+            _nextCatchUp = Peer.Now + 1;
+            try { CatchUp(); } catch (Exception e) { if (_logBudget-- > 0) Plugin.Logger.LogWarning($"Tutorial: {e.Message}"); }
+        }
         if (_stopped || Pending.Count == 0 || Peer.Now < _nextSend) return;
         _nextSend = Peer.Now + SendEvery;
         if (!Connected) { Pending.Clear(); return; }
         Channel.Send(MsgType.TutorialRecord, Encode(Pending));
         Pending.Clear();
+    }
+
+    /// <summary>
+    /// "Pick up the key": if a teammate already took that key (so it's gone here too) before our tutorial got to the
+    /// step, nobody can pick it up any more. Count it done, as it would have been if they'd taken it just now.
+    /// </summary>
+    private static void CatchUp()
+    {
+        if (!Connected || !Running()) return;
+        var t = Game.World.Tutorial;
+        var step = t.CurrentStep;
+        if (step == null || step.Pointer == _caughtUpStep) return;
+        bool done = false;
+        string loc = null;
+        if (step.Condition == TutorialCondition.FieldKeyCollected)
+        {
+            var pillar = t._sequence?.FirstField?._key;
+            done = pillar != null && pillar._isCollected;
+        }
+        else if (step.Condition == TutorialCondition.LocationKeyCollected && !string.IsNullOrEmpty(step.LocationId))
+        {
+            loc = step.LocationId;
+            var locations = t._locations;
+            if (locations != null)
+                foreach (var l in locations)
+                {
+                    if (l == null || l.Id != loc) continue;
+                    foreach (var at in WorldExtras.TakenByOthers) if (l.Contains(at)) { done = true; break; }
+                    if (done) break;
+                }
+        }
+        if (!done) return;
+        _caughtUpStep = step.Pointer;
+        _applying = true;
+        try { t.Record(step.Condition, 1, loc); }
+        finally { _applying = false; }
+        Plugin.Logger.LogInfo($"Tutorial: \"{step.Id}\" done, a teammate already took that key.");
     }
 
     private static void OnRecord(byte[] p)

@@ -14,7 +14,7 @@ internal static partial class Compat
     internal static string FeatureOfClass(string name) => name switch
     {
         "HarvestSync" or "HarvestPatches" or "Pulls" => Harvest,
-        "Economy" => Economy,
+        "Economy" or "GuestInventory" => Economy,
         "Unlocks" or "WorldExtras" or "WorldExtrasPatches" => Unlocks,
         "Ghost" or "Figure" => Ghost,
         "Hud" or "HudView" or "NameTag" or "StatusPanel" => HudFeature,

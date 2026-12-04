@@ -149,6 +149,7 @@ Settings are in `<game folder>\BepInEx\config\local.carrotcoop.cfg` (created the
 | Ghost | Material | Auto | `Auto`, `ShaderOnly`, `Off` (if the ghost causes problems, `Off` makes it plain purple) |
 | Sync | Harvest | true | Share picked carrots |
 | Sync | Economy | true | Share wallet and upgrades |
+| Sync | KeepGuestInventory | true | Joiner: keep the carrots (and ultimate charge) you carry in someone's world for next time you join them (BepInEx\config\CarrotCoop-guest-inventory.txt); dropped if they start a new game |
 | Sync | Unlocks | true | Share world unlocks (needs Economy) |
 | Sync | Robots | true | Only the host runs robots; others see copies following them |
 | Sync | Fields | true | Share field progress (needs Economy) |

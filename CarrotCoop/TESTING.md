@@ -81,6 +81,8 @@ start from: their own save is put back automatically next time they start the ga
 - [ ] One player buys an upgrade: the other has it too, without paying.
 - [ ] One player unlocks something (gate, zone, teleport, tool slot...): it's unlocked in the other game.
 - [ ] (New save) One player unlocks a gate: the other's "unlock a gate" tutorial step is done too.
+- [ ] (New save) The host takes the barn key while the joiner's tutorial is still on an earlier step. When the
+      joiner's tutorial reaches "Pick up the key in the barn", it ticks off by itself within a second.
 - [ ] One player unlocks a sell point: the other sees it open and can sell there.
 - [ ] One player puts a mandragora into a teleport stone (or a teleport that takes several): the other sees it there
       too, and the teleport opens for both once the last one is in.
@@ -166,7 +168,8 @@ start from: their own save is put back automatically next time they start the ga
 - [ ] Host closes the game from the window's X: the joiner goes to the main menu after about 45 seconds.
 - [ ] Both crouch, run and jump: the other's figure crouches (knees bent), runs (arms pumping) and tucks its legs.
 - [ ] Joiner starts the game again: message "restored your own save", and their world is as before joining.
-- [ ] Joiner joins again: syncs again.
+- [ ] Joiner joins again: syncs again, and has the carrots they were carrying when they left ("You have the N
+      carrot(s) you carried here last time"). If the host started a new game in between, they don't.
 - [ ] Optional: joiner opens F9 and switches *"Next launch"* to *"keep this world as your save"*, quits and restarts:
       the co-op world is now their save, and `your-old-World-<date>.bin` is next to it in the save folder.
 

@@ -36,6 +36,8 @@ internal static class WorldExtras
     private static IntPtr _world;
     private static readonly Dictionary<IntPtr, (QuadrillionCarrots.Key Key, Vector3 Pos)> Keys = new();
     private static readonly HashSet<IntPtr> RemovedHere = new();
+    /// <summary>Where loose keys were that other players picked up (this world), for the tutorial.</summary>
+    internal static readonly List<Vector3> TakenByOthers = new();
     private static double _nextKeyPoll;
     private static bool _loggedSafeError, _loggedKeyError;
 
@@ -63,6 +65,7 @@ internal static class WorldExtras
             _world = ptr;
             Keys.Clear();
             RemovedHere.Clear();
+            TakenByOthers.Clear();
             _sentCode = _appliedCode = null;
             _sentLinks = 0;
         }
@@ -237,6 +240,7 @@ internal static class WorldExtras
             if (d < bestDist) { bestDist = d; best = k; }
         }
         if (best == null) return;
+        TakenByOthers.Add(best.transform.position);
         RemovedHere.Add(best.Pointer);
         Keys.Remove(best.Pointer);
         best._collected = true;
