@@ -154,7 +154,7 @@ internal static partial class Compat
         using var fs = File.OpenRead(Path.Combine(gameDir, "GameAssembly.dll"));
         string actual = Convert.ToHexString(sha.ComputeHash(fs));
         return string.Equals(expected, actual, StringComparison.OrdinalIgnoreCase) ? null
-            : "The game was updated since the mod was set up. Run Install.ps1 again (it regenerates the interop " +
-              "files for the new version); until then the mod may misbehave or crash.";
+            : "The game was updated since the mod was set up. Restart the game: CarrotCoop sets itself up for the new " +
+              "version as it starts (a few minutes, once). If this still shows after that, run the installer again.";
     }
 }

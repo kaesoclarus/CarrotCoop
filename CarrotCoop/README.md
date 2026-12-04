@@ -64,6 +64,9 @@ edition. Progress doesn't carry over between them: the full game starts a fresh 
 **Updating:** got a newer CarrotCoop zip? Do the same again. It only takes a few seconds (unless the game itself has
 updated, then it redoes the setup).
 
+**When the game gets a patch:** just start the game. CarrotCoop notices and sets itself up for the new version before
+the game opens (about a minute, once per patch; the BepInEx window shows the progress).
+
 **Uninstalling:** double-click **Uninstall CarrotCoop**. If you last joined someone's game, it puts your own save back
 first. Your saves aren't touched otherwise.
 
@@ -176,8 +179,9 @@ has done so far. Messages appear in the top-left corner of the screen. Everythin
   host's log shows `Peer connected over Steam: <name>` when the joiner's packets arrive.
 - **"different CarrotCoop version":** everyone needs the same `CarrotCoop.dll`.
 - **"That game is full":** the host already has `MaxPlayers` players. The host can raise `MaxPlayers` (up to 8).
-- **"The game was updated since the mod was set up":** run `Install.ps1` again. It regenerates the files BepInEx needs
-  from the new version of the game.
+- **"The game was updated since the mod was set up":** restart the game; CarrotCoop redoes its setup for the new
+  version as the game starts. If the message stays, run `Install.ps1` again (the BepInEx log says why the automatic
+  setup failed).
 - **"some features are off because the game changed":** the log's `Compatibility (...)` lines name exactly what's
   missing; only the affected features are off. Run `Install.ps1` again first; if it stays, the mod needs updating.
 - **F7 does something else in the game:** set `JoinKey` to another key (for example `F9`).

@@ -5,7 +5,7 @@ The description below says the mod works with the full game. Before uploading, c
 version below if that needed a new build.
 
 **Name:** CarrotCoop - Co-op Multiplayer
-**Version:** 0.17.4
+**Version:** 0.17.5
 **Category:** Gameplay (or Multiplayer, if the game page has one)
 **Summary (short description, ~250 chars):**
 Play Quadrillion Carrots together: up to 4 players over Steam. Invite friends or join from Steam. Shared harvest,
@@ -61,6 +61,7 @@ When you join someone, your own save is set aside and put back the next time you
 [*]Double-click [b]Install CarrotCoop[/b]. (If Windows warns, choose More info > Run anyway.)
 [/list]
 The first install takes a few minutes (it prepares BepInEx from your own copy of the game). Updating later takes seconds. Have both the demo and the full game? The installer picks the full game.
+When the game gets a patch, just start it: CarrotCoop sets itself up for the new version before the game opens (about a minute, once per patch).
 If the installer says the Unity version differs (after a game update), start the game once, close it at the main menu, and run the installer again.
 
 [size=4][b]Play[/b][/size]

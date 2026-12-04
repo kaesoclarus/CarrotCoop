@@ -80,11 +80,21 @@ dotnet run --project CarrotCoop.Tests -c Release -p:BepInExDir="<game folder>\Be
 
 ### After a game update
 
-The mod uses the game's own classes, so a game update can rename or remove something it needs. In game, the mod then
-switches off only the affected features and names what's missing in the log. To see it before launching:
+BepInEx's interop files (the mod's view of the game's code) describe one exact version of the game. BepInEx's own
+regeneration is switched off (its bundled Cpp2IL can't read this Unity version), so CarrotCoop's updater patcher does it
+instead (`CarrotCoop.Updater/InteropRefresh.cs`): when the game starts and `GameAssembly.dll` no longer matches the hash
+in `BepInEx\interop\carrotcoop-gameassembly.sha256`, it runs the Cpp2IL nightly and InteropGen from
+`BepInEx\CarrotCoop-tools` (copied there by the installer; older installs download `CarrotCoop-tools.zip` from the newest
+release that has it) and swaps the new files in before BepInEx loads them, so that same launch works. It takes about a
+minute. If it fails it leaves the old files, logs why, and doesn't retry for that game version until
+`BepInEx\cache\carrotcoop-interop-failed.txt` is deleted. **Every release needs `CarrotCoop-tools.zip` attached** (from
+`dist`, next to the other two zips).
+
+The mod uses the game's own classes, so a game update can also rename or remove something it needs. In game, the mod
+then switches off only the affected features and names what's missing in the log. To see it before launching:
 
 ```powershell
-.\Install.ps1                 # regenerates the interop files for the new game version
+.\Install.ps1                 # regenerates the interop files for the new game version (or just start the game)
 .\Check-Compat.ps1            # builds the mod and checks it against them (-GameDir to pick an install)
 ```
 

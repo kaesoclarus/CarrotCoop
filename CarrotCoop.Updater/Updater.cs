@@ -17,7 +17,8 @@ namespace CarrotCoop.Updater;
 /// CarrotCoop release, and if it's newer than the installed one, downloads its small update package
 /// (CarrotCoop-update.zip) and puts the new files in place, so this launch already runs the new version. Offline, or
 /// GitHub slow or down: the game starts as it is after a few seconds at most.
-/// Only files under BepInEx\plugins\CarrotCoop and BepInEx\patchers\CarrotCoop are ever written.
+/// The update only writes files under BepInEx\plugins\CarrotCoop and BepInEx\patchers\CarrotCoop.
+/// Before that, after a game update, it rebuilds BepInEx\interop for the new version (InteropRefresh).
 /// </summary>
 [PatcherPluginInfo("kaesoclarus.carrotcoop.updater", "CarrotCoop Updater", "1.0.0")]
 public class Updater : BasePatcher
@@ -25,6 +26,19 @@ public class Updater : BasePatcher
     private const string Asset = "CarrotCoop-update.zip";
     private const long MaxDownload = 50L * 1024 * 1024;
     private static readonly string[] AllowedDirs = { "plugins/CarrotCoop/", "patchers/CarrotCoop/" };
+
+    public Updater()
+    {
+        // Before BepInEx reads the interop folder (it creates patchers first): after a game update, rebuild it now so
+        // this launch already loads the new files.
+        try
+        {
+            var auto = Config.Bind("Updates", "AutoUpdate", true, "Check for a newer CarrotCoop when the game starts and install it.");
+            var repo = Config.Bind("Updates", "Repository", "kaesoclarus/CarrotCoop", "GitHub repository the updates come from (owner/name).");
+            InteropRefresh.Run(Log, repo.Value.Trim(), auto.Value);
+        }
+        catch (Exception e) { Log.LogWarning($"Couldn't check whether the game was updated: {e.Message}"); }
+    }
 
     public override void Initialize()
     {

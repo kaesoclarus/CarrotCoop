@@ -69,6 +69,18 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 [IO.Compression.ZipFile]::CreateFromDirectory($upd, $updZip) # entry names as the updater expects
 Write-Host "Update package: $updZip"
 
+# The setup tools on their own, for installs from before the installer copied them into BepInEx\CarrotCoop-tools:
+# the updater downloads this once, the first time the game is updated.
+$tl = Join-Path $OutDir 'tools'
+Remove-Item $tl -Recurse -Force -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force (Join-Path $tl 'Cpp2IL'), (Join-Path $tl 'InteropGen') | Out-Null
+Copy-Item (Join-Path $stage 'tools\Cpp2IL\Cpp2IL.exe') (Join-Path $tl 'Cpp2IL')
+Copy-Item (Join-Path $stage 'tools\InteropGen\InteropGen.exe') (Join-Path $tl 'InteropGen')
+$toolsZip = Join-Path $OutDir 'CarrotCoop-tools.zip'
+Remove-Item $toolsZip -ErrorAction SilentlyContinue
+[IO.Compression.ZipFile]::CreateFromDirectory($tl, $toolsZip)
+Write-Host "Tools package: $toolsZip"
+
 $zip = Join-Path $OutDir 'CarrotCoop.zip'
 Remove-Item $zip -ErrorAction SilentlyContinue
 Compress-Archive -Path (Join-Path $top '*') -DestinationPath $zip

@@ -161,7 +161,9 @@ internal static class Unlocks
         // Coin piles: the coins themselves reach the team wallet through Economy; here the pile just goes away.
         Add<CoinPile>(19, "coin-pile", c => c.IsCollected, c => c.RestoreCoinPickup(true, 100000));
         // Shooting targets: restored without effects (the target counter still counts it, as on loading).
-        Add<ShatterableTarget>(20, "target", t => t.IsShattered, t => t.RestoreShattered());
+        // Shattering the last target in your own game turns the grenade launcher gold, but a target restored here (shattered
+        // by a teammate) doesn't check: ask the game to, so everyone gets it when the last one goes, wherever it was.
+        Add<ShatterableTarget>(20, "target", t => t.IsShattered, t => { t.RestoreShattered(); GoldenLauncher(); });
         // Safes (their code is the host's, see WorldExtras) and cats: through their own world-loaded handler.
         Add<Safe>(21, "safe", s => s.IsOpen, s =>
         {
@@ -483,6 +485,16 @@ internal static class Unlocks
             if (ApplyOne(key)) applied++; else Pending.Add(key);
         }
         Plugin.Logger.LogInfo($"Unlocks: host snapshot part with {n} unlocks ({applied} applied now, rest when loaded).");
+    }
+
+    private static void GoldenLauncher()
+    {
+        try
+        {
+            var w = Game.World;
+            if (w != null && w.IsLoaded && w.AllTargetsShattered) w.TryUnlockGoldenGrenadeLauncher();
+        }
+        catch (Exception e) { Plugin.Logger.LogWarning($"Golden grenade launcher: {e.Message}"); }
     }
 
     private static int _logBudget = 80;

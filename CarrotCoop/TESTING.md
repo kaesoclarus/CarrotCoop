@@ -91,6 +91,9 @@ start from: their own save is put back automatically next time they start the ga
 - [ ] One player pulls an elevator lever: the elevator starts and moves for the other too, and rides the same way.
 - [ ] One player picks up a coin pile: it's gone for the other, and the coins arrive only once.
 - [ ] One player shatters shooting targets: they're shattered for the other, and the target counter agrees.
+- [ ] Whoever shatters the last target, both players' grenade launchers turn gold (game patch of 2026-12-04).
+- [ ] After a game patch, the first launch shows "setting CarrotCoop up for the new version" in the BepInEx window,
+      the game then opens with no "game was updated" warning, and co-op works.
 - [ ] The safe: both players see the clues on the same sell points, and the host's code opens it for both. One opens
       it: it's open for the other.
 - [ ] One player befriends a cat: the other's game has it befriended too.

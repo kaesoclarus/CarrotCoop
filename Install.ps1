@@ -97,6 +97,14 @@ try {
     New-Item -ItemType Directory -Force $patchers | Out-Null
     Copy-Item (Join-Path $root 'CarrotCoop.Updater.dll') $patchers -Force
 
+    # The setup tools, so the updater can redo the interop step by itself after a game update.
+    $toolsDest = Join-Path $bep 'CarrotCoop-tools'
+    foreach ($t in 'Cpp2IL\Cpp2IL.exe', 'InteropGen\InteropGen.exe') {
+        $dest = Join-Path $toolsDest $t
+        New-Item -ItemType Directory -Force (Split-Path $dest) | Out-Null
+        Copy-Item (Join-Path $root "tools\$t") $dest -Force
+    }
+
     Say "`nDone! CarrotCoop is installed." 'Green'
     Say "Start the game from Steam as usual. Friends with CarrotCoop can join you from their Steam friends list,"
     Say "and you can join theirs. See 'START HERE.txt' for how to play."
