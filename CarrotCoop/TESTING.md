@@ -107,8 +107,11 @@ start from: their own save is put back automatically next time they start the ga
       where it got to.
 - [ ] One player wakes a mandragora: the other sees it run. Then the other hits it: it now flees from them.
 - [ ] Catch it: it's gone in the other game too, and only the catcher gets it.
+- [ ] One chases a mandragora; the other runs up and grabs it (the prompt shows): the grabber gets it, nobody else,
+      and it doesn't pop back asleep anywhere first.
 - [ ] Make an explosive carrot chase you: the other sees it, and sees it explode or die.
-- [ ] Let one explode near the other player: they hear it, see it, and get thrown about.
+- [ ] Let one explode near the other player (the one it chased stands back): the other hears it, sees it, and gets
+      thrown about.
 
 ## 8. Robots (if the host has one)
 

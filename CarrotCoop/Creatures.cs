@@ -46,6 +46,11 @@ internal static class Creatures
         public float TargetYaw, Speed;
 
         public bool Active;         // the game has it out (near our player)
+        public bool Armed;          // explosive carrot: chasing when last seen
+        public bool Blown;          // explosive carrot: destroyed while chasing us, i.e. it went off
+        public bool Gone;           // the game destroyed it while out (caught, or went off): over, not put away
+        public GameObject CatchBy;  // we grabbed it while another game ran it: catch it once it's ours
+        public double CatchUntil;
 
         public Component Body => Kind == CreatureKind.Mandragora ? M : X;
         public bool Exists { get { var b = Body; return Active && b != null && !b.WasCollected && b; } }
@@ -217,8 +222,21 @@ internal static class Creatures
         foreach (var c in All.Values)
         {
             Component actor = null;
-            if (c.Kind == CreatureKind.Mandragora) { var s = MSpawn(c.Id); c.M = s != null && Alive(s.Actor) ? s.Actor : null; actor = c.M; }
-            else { var s = XSpawn(c.Id); c.X = s != null && Alive(s.Actor) ? s.Actor : null; actor = c.X; }
+            if (c.Kind == CreatureKind.Mandragora)
+            {
+                var was = c.M;
+                var s = MSpawn(c.Id); c.M = s != null && Alive(s.Actor) ? s.Actor : null; actor = c.M;
+                // Caught: the game destroys it on the spot (put-away ones are only switched off, for reuse).
+                if (c.Active && !c.Copy && was != null && !Alive(was)) { c.Active = false; c.Gone = true; continue; }
+            }
+            else
+            {
+                var was = c.X;
+                var s = XSpawn(c.Id); c.X = s != null && Alive(s.Actor) ? s.Actor : null; actor = c.X;
+                // The game destroys an explosive carrot the moment it goes off (put-away ones are only switched
+                // off, for reuse). That's the bang, not walking away: Poll tells everyone.
+                if (c.Active && !c.Copy && c.Armed && was != null && !Alive(was)) { c.Active = false; c.Blown = c.Gone = true; continue; }
+            }
             bool active = actor != null && actor.gameObject.activeInHierarchy;
             if (active == c.Active) continue;
             c.Active = active;
@@ -258,7 +276,7 @@ internal static class Creatures
             if (!IsHost) { c.Owner = 0; Channel.Send(MsgType.CreatureRelease, CreatureWire.Encode(c.Id, 0, p.x, p.y, p.z, c.TargetYaw)); }
             else if (Table.Release(Me, c.Id)) Announce(c, 0);
         }
-        c.M = null; c.X = null;
+        c.M = null; c.X = null; c.Armed = false;
     }
 
     private static void Poll(double now)
@@ -268,8 +286,9 @@ internal static class Creatures
         Outgoing.Clear();
         foreach (var c in All.Values)
         {
-            if ((c.Exists && IsOver(c)) || Removed(c)) { (vanished ??= new()).Add(c); continue; }
+            if (c.Gone || (c.Exists && IsOver(c)) || Removed(c)) { (vanished ??= new()).Add(c); continue; }
             if (!c.Exists) continue; // put away: asleep, or someone else runs it
+            if (c.X != null) c.Armed = c.X._isArmed;
             var pos = c.Body.transform.position;
             c.LastSeen = pos;
             float hp = HealthOf(c);
@@ -295,7 +314,7 @@ internal static class Creatures
         foreach (var c in vanished)
         {
             // A copy only dies here if we killed it ourselves. Either way it's over.
-            bool exploded = c.Kind == CreatureKind.Explosive && c.X != null && (!Alive(c.X) || c.X._hasExploded);
+            bool exploded = c.Kind == CreatureKind.Explosive && (c.Blown || (c.X != null && (!Alive(c.X) || c.X._hasExploded)));
             var p = c.LastSeen;
             Untrack(c);
             if (IsHost) Table.Remove(c.Id);
@@ -412,7 +431,19 @@ internal static class Creatures
         c.Owner = owner;
         c.ClaimedAt = 0;
         if (!c.Exists) { if (at != default) { c.Target = at; Store(c, at, c.TargetYaw); } return; }
-        if (owner == Me) { if (c.Copy) MakeReal(c, awake: true); c.LastPos = c.Body.transform.position; }
+        if (owner == Me)
+        {
+            if (c.Copy) MakeReal(c, awake: true);
+            c.LastPos = c.Body.transform.position;
+            // We grabbed it while it was someone else's: now it's ours, catch it as the game would have.
+            if (c.CatchBy != null && Peer.Now < c.CatchUntil && c.M != null)
+            {
+                var by = c.CatchBy;
+                c.CatchBy = null;
+                try { if (c.M.CanInteract(by)) c.M.Interact(new InteractionData(by, default)); }
+                catch (Exception e) { Log($"Creatures: couldn't catch it: {e.Message}"); }
+            }
+        }
         else if (owner != 0) MakeCopy(c);
         else if (c.Copy || !wasMine) { if (at != default) c.Target = at; MakeReal(c, awake: false); }
         c.Hp = HealthOf(c);
@@ -452,6 +483,32 @@ internal static class Creatures
         }
         MarkRemoved(c);
         Log($"Creatures: {c.Kind} {(m.Value == 1 ? "exploded" : "is gone")} for another player.");
+    }
+
+    // ---- Catching one another player runs ------------------------------------------------------------
+
+    private static Local CopyOf(Mandragora m)
+    {
+        if (m == null || !_ready) return null;
+        foreach (var c in All.Values) if (c.Copy && c.M != null && c.M.Pointer == m.Pointer) return c;
+        return null;
+    }
+
+    /// <summary>A mandragora someone else runs can be grabbed as in single player (the game only lets you grab one
+    /// it runs itself).</summary>
+    internal static bool CanGrabCopy(Mandragora m) =>
+        !_stopped && CopyOf(m) is { } c && !c.M.IsDead && !c.M.IsCollected;
+
+    /// <summary>Grabbed one someone else runs: take it over (as a hit would), and catch it as soon as it's ours.</summary>
+    internal static bool GrabCopy(Mandragora m, GameObject by)
+    {
+        var c = CopyOf(m);
+        if (c == null || _stopped) return false;
+        c.CatchBy = by;
+        c.CatchUntil = Peer.Now + 3;
+        c.ClaimedAt = 0;
+        Claim(c, Peer.Now, hit: true);
+        return true;
     }
 
     // ---- The host's list -----------------------------------------------------------------------------
@@ -667,4 +724,22 @@ internal static class Creatures
     }
 
     private static void Log(string s) { if (_logBudget-- > 0) Plugin.Logger.LogInfo(s); }
+}
+
+[HarmonyLib.HarmonyPatch]
+internal static class CreaturePatches
+{
+    [HarmonyLib.HarmonyPostfix, HarmonyLib.HarmonyPatch(typeof(Mandragora), nameof(Mandragora.CanInteract))]
+    private static void AfterCanInteract(Mandragora __instance, ref bool __result)
+    {
+        if (__result) return;
+        try { if (Creatures.CanGrabCopy(__instance)) __result = true; } catch { }
+    }
+
+    [HarmonyLib.HarmonyPrefix, HarmonyLib.HarmonyPatch(typeof(Mandragora), nameof(Mandragora.Interact))]
+    private static bool BeforeInteract(Mandragora __instance, InteractionData data)
+    {
+        try { return !Creatures.GrabCopy(__instance, data.Interactor); }
+        catch { return true; }
+    }
 }

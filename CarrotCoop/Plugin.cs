@@ -228,7 +228,12 @@ public class Plugin : BasePlugin
                 "Share mandragoras and explosive carrots: same ones, same places, seen chasing and fleeing. Needs Economy on.").Value)
         {
             if (!compat.Ok(Compat.CreaturesFeature)) Logger.LogWarning("Creature sync disabled (game changed).");
-            else { Creatures.Register(Net, Reliable); CreaturesEnabled = true; }
+            else
+            {
+                Creatures.Register(Net, Reliable); CreaturesEnabled = true;
+                try { harmony.PatchAll(typeof(CreaturePatches)); }
+                catch (Exception e) { Logger.LogWarning($"Grabbing a teammate's mandragora disabled: {e.Message}"); }
+            }
         }
         if (EconomyEnabled && Config.Bind("Sync", "Unlocks", true,
                 "Share world unlocks: purchases, gates, zones, fields, teleports, tools, robots, sell points, chests, " +
@@ -359,7 +364,7 @@ public class Plugin : BasePlugin
                        $"economy sync {(EconomyEnabled ? "on" : "off")}, unlock sync {(UnlocksEnabled ? "on" : "off")}");
     }
 
-    internal const string Version = "0.17.2";
+    internal const string Version = "0.17.3";
 
     /// <summary>The game's code and Unity's (the interop assemblies), as opposed to .NET, BepInEx and Harmony.</summary>
     internal static bool IsGameAssembly(System.Reflection.Assembly a)

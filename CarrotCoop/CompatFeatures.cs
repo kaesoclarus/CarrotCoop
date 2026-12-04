@@ -21,7 +21,7 @@ internal static partial class Compat
         "Invites" or "MenuJoin" or "MenuJoinPatch" or "HostLeave" or "HostLeavePatches" or "HostQuitPatch" or "JoinSpot" or "Stats" => Invites,
         "Robots" or "RobotPatches" => RobotsFeature,
         "Boxes" or "BoxPatches" => BoxesFeature,
-        "Creatures" => CreaturesFeature,
+        "Creatures" or "CreaturePatches" => CreaturesFeature,
         "Fields" => FieldsFeature,
         "WorldParts" => WorldPartsFeature,
         "Tutorial" or "TutorialPatches" => TutorialFeature,
