@@ -50,7 +50,7 @@ internal static class WorldParts
     public static string StatusLine() =>
         _stopped ? "World parts: stopped after an error (see log)"
         : !_ready ? (IsJoiner ? "World parts: waiting for the host" : "World parts: not loaded yet")
-        : $"World parts: {All.Count} shared" + (Waiting.Count > 0 ? $", {Waiting.Count} waiting" : "");
+        : "World parts: in sync" + (Waiting.Count > 0 ? $", {Waiting.Count} waiting" : "");
 
     private static void Add<T>(byte code, bool oneWay, Func<T, byte[]> token, Func<T, byte[]> state, Action<T, BinaryReader, bool> set) where T : Component =>
         Kinds[code] = new Kind

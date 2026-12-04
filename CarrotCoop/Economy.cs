@@ -74,6 +74,10 @@ internal static class Economy
     }
     private static bool IsHost => Plugin.Net.Mode == NetMode.Host;
     private static bool IsJoiner => Plugin.Net.Mode == NetMode.Join;
+
+    /// <summary>Joiner: the host's snapshot has been applied in this world (we now play the host's progress).</summary>
+    internal static bool GotSnapshot => _gotSnapshot;
+    private static bool _carrotsCleared;
     private static ReliableChannel Channel => Plugin.Reliable;
 
     /// <summary>Joiner: ask the host for the full shared state again (host restarted, or a long disconnect).</summary>
@@ -420,6 +424,14 @@ internal static class Economy
         if (p.Length < 5 || Echo) return;
         int level = BitConverter.ToInt32(p, 0);
         var id = Encoding.UTF8.GetString(p, 4, p.Length - 4);
+        // Host: a joiner buys one level at a time from the host's level. Anything higher is the joiner's own save
+        // showing through, and must not reach the host's world.
+        if (IsHost && Upgrades.TryGetValue(id, out var mine) && level > mine.CurrentLevel + 1)
+        {
+            Channel.Veto = true;
+            Plugin.Logger.LogWarning($"Upgrade {id}: {Connection.NameOf(Channel.From?.RemoteSession ?? 0)} sent level {level}, we're at {mine.CurrentLevel}: ignored (their own save's progress).");
+            return;
+        }
         if (!ApplyUpgradeLevel(id, level))
             PendingLevels[id] = Math.Max(level, PendingLevels.TryGetValue(id, out var l) ? l : 0);
     }
@@ -470,9 +482,28 @@ internal static class Economy
             var id = r.ReadString();
             int lvl = r.ReadInt32();
             if (Upgrades.TryGetValue(id, out var u) && u.CurrentLevel > lvl)
-                Plugin.Logger.LogWarning($"Upgrade {id}: you have level {u.CurrentLevel}, host has {lvl}. Can't lower it; use a fresh save to join.");
+            {
+                // Our own save is further along: go back to the host's level (our save comes back next launch).
+                int had = u.CurrentLevel;
+                try { WithoutCharges(() => u.ResetLevel()); }
+                catch (Exception e) { Plugin.Logger.LogWarning($"Upgrade {id}: couldn't go back to the host's level {lvl}: {e.Message}"); }
+                ApplyUpgradeLevel(id, lvl);
+                LastLevel[id] = u.CurrentLevel;
+                Plugin.Logger.LogInfo($"Upgrade {id}: level {had} from your own save -> host's {u.CurrentLevel}.");
+            }
             else if (!ApplyUpgradeLevel(id, lvl)) PendingLevels[id] = lvl;
         }
+        // Carrots we carried in our own world aren't the host's: selling them would add to the host's world.
+        // Only for the first snapshot this session: that world came from our own save. Later ones (a resync, or the
+        // world reloaded from its co-op autosave) must keep what we've picked up since.
+        if (!_carrotsCleared)
+        try
+        {
+            _carrotsCleared = true;
+            int dropped = _inv.RemoveAllCarrots(out _);
+            if (dropped > 0) Plugin.Logger.LogInfo($"Economy: set aside {dropped} carrot(s) carried in your own world (they come back with your save).");
+        }
+        catch (Exception e) { Plugin.Logger.LogWarning($"Economy: couldn't empty the carrots from your own world: {e.Message}"); }
         _gotSnapshot = true;
         Plugin.Logger.LogInfo($"Economy: synced {n} upgrades from the host.");
         Hud.Show("Synced with the host's world: shared wallet, upgrades and unlocks.");

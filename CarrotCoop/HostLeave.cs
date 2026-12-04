@@ -30,6 +30,7 @@ internal static class HostLeave
         var net = Plugin.Net;
         if (net == null || net.Mode != NetMode.Host || net.Links.Count == 0 || _byeSent) return;
         _byeSent = true;
+        try { Stats.Save(); } catch { }
         try
         {
             for (int i = 0; i < 3; i++) net.SayBye();

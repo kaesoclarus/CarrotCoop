@@ -24,6 +24,12 @@ start from: their own save is put back automatically next time they start the ga
 - [ ] Both see a "joined" message; the joiner sees "Connected to ...'s world" then "Synced with the host's world".
 - [ ] F8 on both: the other player is listed with a ping.
 
+## 2b. Joining
+
+- [ ] The joiner appears right beside the host, wherever their own save left them.
+- [ ] Joiner with more upgrades than the host: after joining, their upgrades show the host's levels, and the host's
+      upgrades haven't changed. Carrots the joiner carried from their own world are gone (back next launch).
+
 ## 3. Seeing each other
 
 - [ ] Each sees the other as a little farmer with their Steam name above, walking smoothly, holding the tool they select
@@ -83,6 +89,10 @@ start from: their own save is put back automatically next time they start the ga
 
 - [ ] Pull a pullable prop: it's gone in the other game too.
 - [ ] Sleeping mandragoras and explosive carrots lie in the same places in both games.
+- [ ] Walk 150 m apart and back: the creatures each of you sees are still in the same places (the game puts them away
+      when you're far and brings them back as you come near).
+- [ ] One wakes an explosive carrot far from the other, runs off with it chasing; the other then walks over: it's
+      where it got to.
 - [ ] One player wakes a mandragora: the other sees it run. Then the other hits it: it now flees from them.
 - [ ] Catch it: it's gone in the other game too, and only the catcher gets it.
 - [ ] Make an explosive carrot chase you: the other sees it, and sees it explode or die.
@@ -96,9 +106,17 @@ start from: their own save is put back automatically next time they start the ga
 - [ ] The joiner looks at a robot: its name (and price, if not bought) shows as in single player.
 - [ ] The joiner pets a robot: it reacts on both screens. Pet it lots: it gets angry for both.
 - [ ] The joiner buys / wakes a robot: it starts working in the host's game, and the joiner sees it follow.
+- [ ] The joiner puts a propeller on a robot: it flies in both games.
+- [ ] The joiner places the beacon: the host's robots head there (and the host's beacon moves there too).
 
 - [ ] The joiner picks the robot up, walks, puts it down: the host sees it follow them and carry on from there.
 - [ ] Both try to pick up the same robot: only one gets it.
+
+## 8c. Statistics
+
+- [ ] Both pull and collect carrots for a minute, then press F10 on both: the same table, a column each and a Team
+      column. F10 again: all time. F10 again: hidden. F8 and F10 don't overlap.
+- [ ] Quit and rejoin: all-time numbers kept (host's BepInEx\config\CarrotCoop-stats.txt).
 
 ## 8b. Replant lever
 

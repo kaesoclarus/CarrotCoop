@@ -49,12 +49,19 @@ internal static class Robots
     private static int _logBudget = 20;
 
     // Pose flags (byte): 1 active, 2 digging, 4 asleep, 8 angry, 16 owned.
-    private const byte FActive = 1, FDigging = 2, FSleeping = 4, FAngry = 8, FOwned = 16;
+    private const byte FActive = 1, FDigging = 2, FSleeping = 4, FAngry = 8, FOwned = 16, FPropeller = 32;
 
     /// <summary>Joiner: robots here are puppets of the host's (their own thinking is skipped).</summary>
     internal static bool PuppetsHere => Plugin.RobotsEnabled && Plugin.Net.Mode == NetMode.Join;
 
-    public static void Register(ReliableChannel ch) => ch.On(MsgType.RobotInteract, p =>
+    public static void Register(ReliableChannel ch)
+    {
+        ch.On(MsgType.RobotInteract, p => OnInteract(ch, p));
+        ch.On(MsgType.RobotPropeller, p => OnPropeller(ch, p));
+        ch.On(MsgType.BeaconPlace, OnBeacon);
+    }
+
+    private static void OnInteract(ReliableChannel ch, byte[] p)
     {
         var from = ch.From;
         if (Plugin.Net.Mode != NetMode.Host || from == null) return;
@@ -71,7 +78,89 @@ internal static class Robots
             if (_logBudget-- > 0) Plugin.Logger.LogInfo($"Robots: {Connection.NameOf(from.RemoteSession)} used '{r.gameObject.name}'.");
         }
         catch (Exception e) { if (_logBudget-- > 0) Plugin.Logger.LogWarning($"Robots: couldn't pass on a pet: {e.Message}"); }
-    });
+    }
+
+    // ---- Propellers ---------------------------------------------------------------------------------
+
+    /// <summary>Joiner: we put a propeller on a robot (the game did it here). The host's robot gets it too.</summary>
+    internal static void PropellerInstalled(Robot r)
+    {
+        if (!PuppetsHere || r == null) return;
+        int id = IdOf(r);
+        if (id == 0) return;
+        Plugin.Reliable.Send(MsgType.RobotPropeller, CreatureWire.Encode("", unchecked((uint)id)));
+        if (All.TryGetValue(id, out var e)) e.Puppet = false; // installing switches its navigation on: off again
+    }
+
+    private static void OnPropeller(ReliableChannel ch, byte[] p)
+    {
+        if (Plugin.Net.Mode != NetMode.Host || ch.From == null) return;
+        var r = Find(unchecked((int)CreatureWire.Decode(p).Value));
+        if (r == null) return;
+        try
+        {
+            bool ok = r._hasPropeller || r.TryInstallPropeller();
+            if (_logBudget-- > 0) Plugin.Logger.LogInfo($"Robots: {Connection.NameOf(ch.From.RemoteSession)} put a propeller on '{r.gameObject.name}'{(ok ? "" : " (it couldn't take one here)")}.");
+        }
+        catch (Exception e) { Plugin.Logger.LogWarning($"Robots: couldn't add a propeller: {e.Message}"); }
+    }
+
+    /// <summary>Joiner: the host's robot has a propeller and ours doesn't yet (joined later): put one on.</summary>
+    private static void SyncPropeller(Entry e, bool has)
+    {
+        var r = e.Robot;
+        if (!has || r._hasPropeller) return;
+        try
+        {
+            r.InstallPropeller(false);
+            e.Puppet = false; // its navigation got switched on: off again next frame
+        }
+        catch (Exception ex)
+        {
+            r._hasPropeller = true; // don't try again every update
+            if (_logBudget-- > 0) Plugin.Logger.LogWarning($"Robots: couldn't show a propeller: {ex.Message}");
+        }
+    }
+
+    // ---- The beacon: one for the whole team ---------------------------------------------------------
+
+    private static bool _placingBeacon;
+
+    /// <summary>Someone placed their beacon (Harmony postfix): everyone's goes there, so the host's robots follow it.</summary>
+    internal static void BeaconPlaced(Beacon b, Vector3 position)
+    {
+        if (_placingBeacon || Plugin.Net.Mode == NetMode.Echo || Plugin.Net.Links.Count == 0) return;
+        var w = new byte[12];
+        BitConverter.TryWriteBytes(w.AsSpan(0), position.x);
+        BitConverter.TryWriteBytes(w.AsSpan(4), position.y);
+        BitConverter.TryWriteBytes(w.AsSpan(8), position.z);
+        Plugin.Reliable.Send(MsgType.BeaconPlace, w);
+    }
+
+    private static void OnBeacon(byte[] p)
+    {
+        if (p.Length != 12) return;
+        var pos = new Vector3(BitConverter.ToSingle(p, 0), BitConverter.ToSingle(p, 4), BitConverter.ToSingle(p, 8));
+        if (!float.IsFinite(pos.x + pos.y + pos.z)) return;
+        Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppArrayBase<UnityEngine.Object> found;
+        try { found = Resources.FindObjectsOfTypeAll(Il2CppType.Of<Beacon>()); }
+        catch (Exception e) { Plugin.Logger.LogWarning($"Robots: beacon search failed: {e.Message}"); return; }
+        foreach (var o in found)
+        {
+            var b = o.TryCast<Beacon>();
+            if (b == null || !b.gameObject.scene.IsValid()) continue;
+            try
+            {
+                _placingBeacon = true;
+                if (!b.TryResolvePlacement(pos, out var spawn, out var zone)) { spawn = pos; zone = null; }
+                Economy.WithoutCharges(() => b.Place(spawn, zone));
+                if (_logBudget-- > 0) Plugin.Logger.LogInfo($"Robots: beacon placed by another player at {spawn}.");
+            }
+            catch (Exception e) { Plugin.Logger.LogWarning($"Robots: couldn't place the beacon: {e.Message}"); }
+            finally { _placingBeacon = false; }
+            return; // one beacon tool per game
+        }
+    }
 
     /// <summary>Joiner: we used a robot (the game's own Interact runs here too, for the reaction). Tell the host.</summary>
     internal static void Interacted(Robot r)
@@ -170,6 +259,7 @@ internal static class Robots
             if (r.IsSleeping) flags |= FSleeping;
             if (r.IsAngry) flags |= FAngry;
             if (r.IsPurchased) flags |= FOwned;
+            try { if (r._hasPropeller) flags |= FPropeller; } catch { }
             Outgoing.Add(new ObjectPose { Id = e.Id, X = p.x, Y = p.y, Z = p.z, Yaw = t.eulerAngles.y, Flags = flags });
         }
         if (Outgoing.Count > 0) Plugin.Net.Broadcast(ObjectPose.Encode(Outgoing));
@@ -309,6 +399,8 @@ internal static class Robots
             bool sleeping = (flags & FSleeping) != 0, angry = (flags & FAngry) != 0;
             if (r.IsSleeping != sleeping) r.IsSleeping = sleeping;
             if (r.IsAngry != angry) r.IsAngry = angry;
+            if ((flags & FOwned) != 0 && !r.IsPurchased) r.IsPurchased = true; // bought before we joined
+            SyncPropeller(e, (flags & FPropeller) != 0);
         }
         catch (Exception ex) { if (_logBudget-- > 0) Plugin.Logger.LogWarning($"Robots: couldn't copy a robot's mood: {ex.Message}"); }
     }
@@ -366,6 +458,21 @@ internal static class RobotPatches
 
     [HarmonyLib.HarmonyPrefix, HarmonyLib.HarmonyPatch(typeof(Robot), "LateUpdate")]
     private static bool BeforeLateUpdate() => !Robots.PuppetsHere;
+
+    [HarmonyLib.HarmonyPostfix, HarmonyLib.HarmonyPatch(typeof(Robot), nameof(Robot.TryInstallPropeller))]
+    private static void AfterInstallPropeller(Robot __instance, bool __result)
+    {
+        if (!__result) return;
+        try { Robots.PropellerInstalled(__instance); }
+        catch (System.Exception e) { Plugin.Logger.LogWarning($"Robots: {e.Message}"); }
+    }
+
+    [HarmonyLib.HarmonyPostfix, HarmonyLib.HarmonyPatch(typeof(Beacon), nameof(Beacon.Place))]
+    private static void AfterBeaconPlace(Beacon __instance, Vector3 position)
+    {
+        try { Robots.BeaconPlaced(__instance, position); }
+        catch (System.Exception e) { Plugin.Logger.LogWarning($"Robots: {e.Message}"); }
+    }
 
     [HarmonyLib.HarmonyPrefix, HarmonyLib.HarmonyPatch(typeof(Robot), nameof(Robot.Interact))]
     private static void BeforeInteract(Robot __instance)

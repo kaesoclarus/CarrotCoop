@@ -51,7 +51,7 @@ internal static class Unlocks
     private static bool Echo => Plugin.Net.Mode == NetMode.Echo;
 
     public static string StatusLine() =>
-        $"Unlocks: tracking {Objects.Count}, done {Done.Count}" + (Pending.Count > 0 ? $", {Pending.Count} waiting for their object" : "");
+        $"Unlocks: {Done.Count} done" + (Pending.Count > 0 ? $", {Pending.Count} waiting for their object" : "");
 
     private static void Add<T>(byte code, string name, Func<T, bool> isDone, Action<T> apply) where T : Component
     {

@@ -96,7 +96,7 @@ internal static class Hud
 internal static class HudView
 {
     private static GameObject _root;
-    private static TextMeshProUGUI _text, _status, _panel;
+    private static TextMeshProUGUI _text, _status, _panel, _stats;
     private static TMP_FontAsset _font;
     private static double _nextTry;
 
@@ -165,6 +165,21 @@ internal static class HudView
         prt.anchoredPosition = new Vector2(60, 0);
         prt.sizeDelta = new Vector2(900, 700);
 
+        // Statistics (F10), top-centre.
+        var tgo = new GameObject("Stats");
+        tgo.transform.SetParent(_root.transform, false);
+        _stats = tgo.AddComponent<TextMeshProUGUI>();
+        _stats.font = font;
+        _stats.fontSize = 22;
+        _stats.richText = true;
+        _stats.raycastTarget = false;
+        _stats.alignment = TextAlignmentOptions.TopLeft;
+        _stats.lineSpacing = 10;
+        var trt = _stats.rectTransform;
+        trt.anchorMin = trt.anchorMax = trt.pivot = new Vector2(0.5f, 1);
+        trt.anchoredPosition = new Vector2(0, -40);
+        trt.sizeDelta = new Vector2(1200, 700);
+
         Plugin.Logger.LogInfo($"On-screen messages ready (font '{font.name}').");
         return true;
     }
@@ -172,6 +187,7 @@ internal static class HudView
     public static void SetText(string s) => _text.text = s;
     public static void SetPanel(string s) { if (_panel != null && !_panel.WasCollected) _panel.text = s; }
     public static void SetStatus(string s) { if (_status != null && !_status.WasCollected) _status.text = s; }
+    public static void SetStats(string s) { if (_stats != null && !_stats.WasCollected) _stats.text = s; }
 
     public static TMP_FontAsset Font()
     {
@@ -251,11 +267,14 @@ internal static class StatusPanel
         else Plugin.Logger.LogWarning($"StatusKey '{name}' isn't a key name; using F8.");
     }
 
+    /// <summary>The statistics panel was opened.</summary>
+    internal static void Hide() => _visible = false;
+
     public static void Tick()
     {
         var kb = Keyboard.current;
         var key = kb?[ToggleKey];
-        if (Keys.Pressed(key)) { _visible = !_visible; _next = 0; }
+        if (Keys.Pressed(key)) { _visible = !_visible; _next = 0; if (_visible) Stats.Hide(); }
         if (!HudView.Ready) return;
         if (!_visible)
         {

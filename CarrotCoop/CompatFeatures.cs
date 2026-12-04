@@ -18,7 +18,7 @@ internal static partial class Compat
         "Unlocks" => Unlocks,
         "Ghost" or "Figure" => Ghost,
         "Hud" or "HudView" or "NameTag" or "StatusPanel" => HudFeature,
-        "Invites" or "MenuJoin" or "MenuJoinPatch" or "HostLeave" or "HostLeavePatches" or "HostQuitPatch" => Invites,
+        "Invites" or "MenuJoin" or "MenuJoinPatch" or "HostLeave" or "HostLeavePatches" or "HostQuitPatch" or "JoinSpot" or "Stats" => Invites,
         "Robots" or "RobotPatches" => RobotsFeature,
         "Boxes" or "BoxPatches" => BoxesFeature,
         "Creatures" => CreaturesFeature,

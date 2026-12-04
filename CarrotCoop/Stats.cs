@@ -1,0 +1,432 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using QuadrillionCarrots;
+using QuadrillionCarrots.AI;
+using UnityEngine.InputSystem;
+using Key = UnityEngine.InputSystem.Key;
+
+namespace CarrotCoop;
+
+/// <summary>
+/// Statistics while playing together, per player and for the team (F10: this session, all time, off).
+///
+/// The game keeps its own statistics (WorldService.Statistics: carrots pulled per tool, collected, coins earned...)
+/// but each game only counts what happens in it. So every game watches its own numbers grow while players are
+/// connected and the joiners report theirs to the host. The host keeps everyone's: this session, and all time (saved
+/// in BepInEx\config\CarrotCoop-stats.txt, by player name), and sends the table to everyone. What joiners pull,
+/// collect and earn is also added to the host's own game statistics, so the game's end screen counts the team.
+/// </summary>
+internal static class Stats
+{
+    // What's counted per player (values in one array, same order everywhere).
+    internal const int Pulled = 0, Collected = 1, Coins = 2, Targets = 3, CoinPiles = 4, LongestThrow = 5, Seconds = 6, ToolBase = 7;
+    internal const int ToolCount = 9; // Hands, Fork, Vacuum, GrenadeLauncher, AirStrike, DroneSwarm, Rake, Boomerang, Beacon
+    internal const int Count = ToolBase + ToolCount;
+    private static readonly string[] ToolNames = { "Hands", "Pitchfork", "Vacuum", "Grenade launcher", "Air strike", "Drone swarm", "Rake", "Boomerang", "Beacon" };
+
+    // World-wide numbers from the host's game (all time).
+    private const int WFields = 0, WZones = 1, WChests = 2, WCollectables = 3, WUpgrades = 4, WRobots = 5, WRobotPulled = 6, WRobotCollected = 7, WRobotSold = 8, WPlaySeconds = 9, WCount = 10;
+
+    internal static Key ToggleKey = Key.F10;
+    internal static bool Enabled = true;
+
+    private sealed class Row
+    {
+        public string Name;
+        public double[] Session = new double[Count];
+        public double[] AllTime = new double[Count];
+    }
+
+    // Ours.
+    private static readonly double[] Mine = new double[Count];   // this session, while together
+    private static double[] _prev;                               // last reading of our game's numbers
+    private static IntPtr _world;
+    private static double _nextPoll, _nextReport, _nextTable, _nextSave;
+    private static readonly uint Epoch = (uint)new Random().Next(1, int.MaxValue); // this run of the game
+    private static string _lastReport;
+
+    // Host: everyone's.
+    private static readonly Dictionary<string, double[]> Saved = new();       // all time, as loaded at start
+    private static readonly Dictionary<string, (uint Epoch, double[] Last, double[] Carried)> Reports = new();
+    private static readonly double[] Merged = new double[Count];               // joiners' numbers added to our game
+    private static string _file;
+    private static bool _dirty;
+
+    // Shown (host: built here; joiner: from the host).
+    private static List<Row> _table = new();
+    private static double[] _worldStats = new double[WCount];
+    private static int _view; // 0 off, 1 session, 2 all time
+    private static double _nextDraw;
+    private static string _lastTableMsg;
+
+    private static ReliableChannel Channel => Plugin.Reliable;
+    private static bool Together => Plugin.Net.Mode is NetMode.Host or NetMode.Join && Plugin.Net.Links.Any(l => l.Alive && l.RemoteSession != 0);
+
+    public static void SetKey(string name)
+    {
+        if (Enum.TryParse<Key>(name?.Trim(), true, out var k) && k != Key.None) ToggleKey = k;
+        else Plugin.Logger.LogWarning($"StatsKey '{name}' isn't a key name; using F10.");
+    }
+
+    public static void Register(ReliableChannel ch, string configDir)
+    {
+        _file = Path.Combine(configDir, "CarrotCoop-stats.txt");
+        Load();
+        ch.On(MsgType.StatsReport, OnReport);
+        ch.On(MsgType.StatsTable, OnTable);
+    }
+
+    // ---- Our own numbers -----------------------------------------------------------------------------
+
+    private static double[] Read()
+    {
+        var s = Game.World?.Statistics;
+        if (s == null) return null;
+        var v = new double[Count];
+        for (int t = 0; t < ToolCount; t++)
+        {
+            var ts = s.GetToolStatistics((ToolType)t);
+            v[ToolBase + t] = ts.CarrotsPulled;
+            v[Pulled] += ts.CarrotsPulled;
+            v[Collected] += ts.CarrotsCollected;
+        }
+        v[Coins] = s.CoinsEarned;
+        v[Targets] = s.TargetsShattered;
+        v[CoinPiles] = s.CoinPilesCollected;
+        v[LongestThrow] = s.LongestBoxSale;
+        // Host: what we added from joiners isn't ours.
+        if (Plugin.Net.Mode == NetMode.Host)
+        {
+            for (int t = 0; t < ToolCount; t++) v[ToolBase + t] -= Merged[ToolBase + t];
+            v[Pulled] -= Merged[Pulled];
+            v[Coins] -= Merged[Coins];
+        }
+        return v;
+    }
+
+    public static void Tick()
+    {
+        if (!Enabled) return;
+        double now = Peer.Now;
+        var w = Game.World;
+        var ptr = w != null ? w.Pointer : IntPtr.Zero;
+        if (ptr != _world) { _world = ptr; _prev = null; Array.Clear(Merged, 0, Count); }
+
+        if (now >= _nextPoll && w != null && Economy.LocalInventory != null && now >= Economy.ReadyAt)
+        {
+            double dt = _nextPoll > 0 ? Math.Min(now - (_nextPoll - 1), 5) : 0;
+            _nextPoll = now + 1;
+            var cur = Read();
+            if (cur != null)
+            {
+                if (_prev != null && Together)
+                {
+                    for (int i = 0; i < Count; i++)
+                    {
+                        if (i == LongestThrow) { if (cur[i] > _prev[i]) Mine[i] = Math.Max(Mine[i], cur[i]); continue; }
+                        if (i == Seconds) continue;
+                        double d = cur[i] - _prev[i];
+                        if (d > 0 && d < 1e7) Mine[i] += d;
+                    }
+                    Mine[Seconds] += dt;
+                    if (Plugin.Net.Mode == NetMode.Host) _dirty = true;
+                }
+                _prev = cur;
+            }
+        }
+
+        if (Plugin.Net.Mode == NetMode.Join && Together && now >= _nextReport) { _nextReport = now + 3; Report(); }
+        if (Plugin.Net.Mode == NetMode.Host && now >= _nextTable) { _nextTable = now + 2; BuildTable(); if (Together) SendTable(); }
+        if (_dirty && now >= _nextSave) { _nextSave = now + 30; Save(); }
+        Panel();
+    }
+
+    // ---- Joiner -> host ------------------------------------------------------------------------------
+
+    private static void Report()
+    {
+        using var ms = new MemoryStream();
+        using var wr = new BinaryWriter(ms);
+        wr.Write(Epoch);
+        wr.Write(Connection.LocalName ?? "Player");
+        wr.Write((byte)Count);
+        foreach (var x in Mine) wr.Write(x);
+        var b = ms.ToArray();
+        var key = Convert.ToBase64String(b);
+        if (key == _lastReport) return;
+        _lastReport = key;
+        Channel.Send(MsgType.StatsReport, b);
+    }
+
+    private static void OnReport(byte[] p)
+    {
+        if (Plugin.Net.Mode != NetMode.Host) return;
+        using var r = new BinaryReader(new MemoryStream(p));
+        uint epoch = r.ReadUInt32();
+        string name = r.ReadString();
+        int n = r.ReadByte();
+        var v = new double[Count];
+        for (int i = 0; i < n; i++) { double x = r.ReadDouble(); if (i < Count) v[i] = x; }
+        if (string.IsNullOrWhiteSpace(name)) return;
+
+        double[] before;
+        if (!Reports.TryGetValue(name, out var rep)) { rep = (epoch, new double[Count], new double[Count]); before = rep.Last; }
+        else if (rep.Epoch != epoch)
+        {
+            // Their game restarted: keep what they had, count afresh.
+            var carried = rep.Carried;
+            for (int i = 0; i < Count; i++) carried[i] = i == LongestThrow ? Math.Max(carried[i], rep.Last[i]) : carried[i] + rep.Last[i];
+            rep = (epoch, new double[Count], carried);
+            before = rep.Last;
+        }
+        else before = rep.Last;
+        MergeIntoGame(before, v);
+        Reports[name] = (epoch, v, rep.Carried);
+        _dirty = true;
+    }
+
+    /// <summary>Host: what a joiner did, added to our own game's statistics (so the game's end screen counts it).</summary>
+    private static void MergeIntoGame(double[] before, double[] now)
+    {
+        var s = Game.World?.Statistics;
+        if (s == null) return;
+        try
+        {
+            for (int t = 0; t < ToolCount; t++)
+            {
+                int d = (int)Math.Max(0, Math.Min(now[ToolBase + t] - before[ToolBase + t], 100000));
+                for (int k = 0; k < d; k++) s.RecordPull((ToolType)t);
+                Merged[ToolBase + t] += d;
+                Merged[Pulled] += d;
+            }
+            int c = (int)Math.Max(0, Math.Min(now[Collected] - before[Collected], 1000000));
+            if (c > 0) s.RecordUnattributedCollection(c);
+            double coins = now[Coins] - before[Coins];
+            if (coins > 0) { s.RecordCoinsEarned((float)coins); Merged[Coins] += coins; }
+        }
+        catch (Exception e) { Plugin.Logger.LogWarning($"Stats: couldn't add a player's numbers to the game's: {e.Message}"); }
+    }
+
+    // ---- The table (host) ----------------------------------------------------------------------------
+
+    private static double[] Combine(double[] a, double[] b)
+    {
+        var v = new double[Count];
+        for (int i = 0; i < Count; i++) v[i] = i == LongestThrow ? Math.Max(a?[i] ?? 0, b?[i] ?? 0) : (a?[i] ?? 0) + (b?[i] ?? 0);
+        return v;
+    }
+
+    private static double[] SessionOf(string name) =>
+        Reports.TryGetValue(name, out var r) ? Combine(r.Carried, r.Last) : new double[Count];
+
+    private static void BuildTable()
+    {
+        var rows = new List<Row>();
+        string me = Connection.LocalName ?? "Host";
+        rows.Add(new Row { Name = me, Session = (double[])Mine.Clone(), AllTime = Combine(Saved.GetValueOrDefault(me), Mine) });
+        foreach (var name in Reports.Keys)
+        {
+            if (name == me) continue;
+            var s = SessionOf(name);
+            rows.Add(new Row { Name = name, Session = s, AllTime = Combine(Saved.GetValueOrDefault(name), s) });
+        }
+        foreach (var (name, v) in Saved)
+            if (!rows.Exists(r => r.Name == name)) rows.Add(new Row { Name = name, AllTime = (double[])v.Clone() });
+        _table = rows;
+        ReadWorld();
+    }
+
+    private static void ReadWorld()
+    {
+        var s = Game.World?.Statistics;
+        if (s == null) return;
+        var w = new double[WCount];
+        w[WFields] = s.FieldsCleared; w[WZones] = s.ZonesUnlocked; w[WChests] = s.ChestsOpened;
+        w[WCollectables] = s.CollectablesFound; w[WUpgrades] = s.UpgradesPurchased; w[WRobots] = s.RobotsRecruited;
+        w[WPlaySeconds] = s.TotalPlaySeconds;
+        foreach (RobotType t in new[] { RobotType.Carrier, RobotType.Plucker, RobotType.Collector })
+        {
+            var rs = s.GetRobotStatistics(t);
+            w[WRobotPulled] += rs.CarrotsPulled; w[WRobotCollected] += rs.CarrotsCollected; w[WRobotSold] += rs.CarrotsSold;
+        }
+        _worldStats = w;
+    }
+
+    private static void SendTable()
+    {
+        using var ms = new MemoryStream();
+        using var wr = new BinaryWriter(ms);
+        wr.Write((byte)WCount);
+        foreach (var x in _worldStats) wr.Write(x);
+        wr.Write((byte)Count);
+        wr.Write((byte)Math.Min(_table.Count, 32));
+        foreach (var row in _table.Take(32))
+        {
+            wr.Write(row.Name);
+            foreach (var x in row.Session) wr.Write(x);
+            foreach (var x in row.AllTime) wr.Write(x);
+        }
+        var b = ms.ToArray();
+        var key = Convert.ToBase64String(b);
+        if (key == _lastTableMsg) return;
+        _lastTableMsg = key;
+        Channel.Send(MsgType.StatsTable, b);
+    }
+
+    private static void OnTable(byte[] p)
+    {
+        if (Plugin.Net.Mode != NetMode.Join) return;
+        using var r = new BinaryReader(new MemoryStream(p));
+        int wn = r.ReadByte();
+        var w = new double[WCount];
+        for (int i = 0; i < wn; i++) { double x = r.ReadDouble(); if (i < WCount) w[i] = x; }
+        int n = r.ReadByte(), rows = r.ReadByte();
+        var table = new List<Row>();
+        for (int k = 0; k < rows; k++)
+        {
+            var row = new Row { Name = r.ReadString() };
+            for (int i = 0; i < n; i++) { double x = r.ReadDouble(); if (i < Count) row.Session[i] = x; }
+            for (int i = 0; i < n; i++) { double x = r.ReadDouble(); if (i < Count) row.AllTime[i] = x; }
+            table.Add(row);
+        }
+        _table = table;
+        _worldStats = w;
+    }
+
+    // ---- Saving (host) -------------------------------------------------------------------------------
+
+    private static void Load()
+    {
+        try
+        {
+            if (!File.Exists(_file)) return;
+            foreach (var line in File.ReadAllLines(_file))
+            {
+                if (line.StartsWith("#") || line.Trim().Length == 0) continue;
+                var parts = line.Split('\t');
+                if (parts.Length < 2) continue;
+                var v = new double[Count];
+                for (int i = 1; i < parts.Length && i - 1 < Count; i++)
+                    double.TryParse(parts[i], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v[i - 1]);
+                Saved[parts[0]] = v;
+            }
+        }
+        catch (Exception e) { Plugin.Logger.LogWarning($"Stats: couldn't read {_file}: {e.Message}"); }
+    }
+
+    /// <summary>Host: everyone's all-time numbers (as loaded, plus this session).</summary>
+    internal static void Save()
+    {
+        if (_file == null || Plugin.Net.Mode != NetMode.Host) return;
+        _dirty = false;
+        try
+        {
+            BuildTable();
+            var sb = new StringBuilder("# CarrotCoop statistics, all time, by player (written by the host's game)\n");
+            sb.Append("# name\tpulled\tcollected\tcoins\ttargets\tcoin piles\tlongest box throw\tseconds together\t" + string.Join("\t", ToolNames.Select(t => t + " pulled")) + "\n");
+            foreach (var row in _table)
+                sb.Append(row.Name.Replace('\t', ' ')).Append('\t')
+                  .Append(string.Join("\t", row.AllTime.Select(x => x.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)))).Append('\n');
+            File.WriteAllText(_file, sb.ToString());
+        }
+        catch (Exception e) { Plugin.Logger.LogWarning($"Stats: couldn't save {_file}: {e.Message}"); }
+    }
+
+    // ---- The panel -----------------------------------------------------------------------------------
+
+    private static void Panel()
+    {
+        var kb = Keyboard.current;
+        if (Keys.Pressed(kb?[ToggleKey])) { _view = (_view + 1) % 3; _nextDraw = 0; if (_view != 0) StatusPanel.Hide(); }
+        if (!HudView.Ready) return;
+        if (_view == 0) { if (_drawn) { HudView.SetStats(""); _drawn = false; } return; }
+        if (Peer.Now < _nextDraw) return;
+        _nextDraw = Peer.Now + 1;
+        HudView.SetStats(Compose());
+        _drawn = true;
+    }
+
+    private static bool _drawn;
+
+    /// <summary>The F8 status panel was opened: it shares the corner.</summary>
+    internal static void Hide() { _view = 0; }
+
+    private static string N(double v) => v >= 1e6 ? $"{v / 1e6:0.##}M" : v >= 1e4 ? $"{v / 1e3:0.#}k" : $"{v:#,0}";
+    private static string Time(double s) { var t = TimeSpan.FromSeconds(s); return t.TotalHours >= 1 ? $"{(int)t.TotalHours}h {t.Minutes:00}m" : $"{t.Minutes}m {t.Seconds:00}s"; }
+
+    private static string Compose()
+    {
+        bool allTime = _view == 2;
+        var sb = new StringBuilder();
+        void Line(string s, string color = "FFFFFF") => sb.Append($"<mark=#000000BB padding=\"14,14,5,5\"><color=#{color}>{s}</color></mark>\n");
+        string Esc(string s) => (s ?? "").Replace("<", "<​");
+
+        List<Row> rows;
+        bool solo = _table.Count == 0 || (Plugin.Net.Mode == NetMode.Join && !Together);
+        if (solo)
+        {
+            // Not playing together (yet): our own game's numbers.
+            var cur = Read() ?? new double[Count];
+            rows = new List<Row> { new Row { Name = Connection.LocalName ?? "You", Session = cur, AllTime = cur } };
+            if (Plugin.Net.Mode == NetMode.Host) { BuildTable(); if (_table.Count > 1) rows = _table; }
+        }
+        else rows = _table;
+        var shown = rows.Where(r => !allTime ? r.Session.Any(x => x > 0) || r.Name == Connection.LocalName : true).Take(6).ToList();
+        if (shown.Count == 0) shown = rows.Take(6).ToList();
+
+        Line($"Statistics: {(allTime ? "all time" : "this session")}, playing together   ({ToggleKey}: {(allTime ? "hide" : "all time")})", "9BE37B");
+        const int first = 13, width = 8;
+        var head = new StringBuilder();
+        for (int c = 0; c < shown.Count; c++) head.Append($"<pos={first + c * width}em>{Esc(Trunc(shown[c].Name, 9))}");
+        if (shown.Count > 1) head.Append($"<pos={first + shown.Count * width}em>Team");
+        Line(head.ToString(), "FFD966");
+
+        void Stat(string label, int i, Func<double, string> fmt, bool max = false)
+        {
+            var l = new StringBuilder(label);
+            double team = 0;
+            for (int c = 0; c < shown.Count; c++)
+            {
+                double v = (allTime ? shown[c].AllTime : shown[c].Session)[i];
+                team = max ? Math.Max(team, v) : team + v;
+                l.Append($"<pos={first + c * width}em>{fmt(v)}");
+            }
+            if (shown.Count > 1)
+            {
+                if (i == Seconds) team = shown.Max(r => (allTime ? r.AllTime : r.Session)[i]);
+                l.Append($"<pos={first + shown.Count * width}em>{fmt(team)}");
+            }
+            Line(l.ToString());
+        }
+        Stat("Carrots pulled", Pulled, N);
+        Stat("Collected", Collected, N);
+        Stat("Coins earned", Coins, N);
+        Stat("Targets", Targets, N);
+        Stat("Coin piles", CoinPiles, N);
+        Stat("Longest throw", LongestThrow, v => v > 0 ? $"{v:0.#} m" : "-", max: true);
+        if (!solo) Stat("Time together", Seconds, Time);
+        var fav = new StringBuilder("Favourite tool");
+        for (int c = 0; c < shown.Count; c++)
+        {
+            var v = allTime ? shown[c].AllTime : shown[c].Session;
+            int best = -1; double bv = 0;
+            for (int t = 0; t < ToolCount; t++) if (v[ToolBase + t] > bv) { bv = v[ToolBase + t]; best = t; }
+            fav.Append($"<pos={first + c * width}em>{(best >= 0 ? Trunc(ToolNames[best], 9) : "-")}");
+        }
+        Line(fav.ToString());
+
+        var w = Plugin.Net.Mode == NetMode.Join && !solo ? _worldStats : ReadWorldNow();
+        if (w != null)
+        {
+            Line($"World{(Plugin.Net.Mode == NetMode.Join && !solo ? " (host's save)" : "")}: {N(w[WFields])} fields cleared, {N(w[WZones])} zones, {N(w[WChests])} chests, {N(w[WCollectables])} collectables, {N(w[WUpgrades])} upgrades", "CCCCCC");
+            Line($"Robots: {N(w[WRobots])} recruited, {N(w[WRobotPulled])} pulled, {N(w[WRobotCollected])} collected, {N(w[WRobotSold])} sold.   Played: {Time(w[WPlaySeconds])}", "CCCCCC");
+        }
+        return sb.ToString();
+    }
+
+    private static double[] ReadWorldNow() { ReadWorld(); return _worldStats; }
+    private static string Trunc(string s, int n) => s.Length <= n ? s : s.Substring(0, n - 1) + ".";
+}

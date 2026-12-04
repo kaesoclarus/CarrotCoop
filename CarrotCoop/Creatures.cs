@@ -9,14 +9,18 @@ using Object = UnityEngine.Object;
 namespace CarrotCoop;
 
 /// <summary>
-/// Mandragoras and explosive carrots, shared. Each game would otherwise make up its own (random places, random ids).
+/// Mandragoras and explosive carrots, shared. Each game would otherwise make up its own (same ids, random places).
 ///
-/// On joining, the host's creatures take the place of the joiner's. Asleep, nobody needs to run one: it lies in the
-/// same place everywhere. Whoever wakes it (or hits it later) has their game run it, because it reacts to that game's
-/// player; the others show a copy that follows. When it calms down, or its player leaves, it's asleep where it is.
-/// Killed, caught or exploded: gone for everyone (the one who did it gets the loot, as before).
+/// The game keeps a list of every creature (WorldService._mandragoraSpawns / _explosiveCarrotSpawns: id, saved state
+/// and, while one is near the player, the creature itself). It brings creatures to life within 90 m of its own
+/// player and puts them away again past 105 m. So the list is what's shared: on joining, the host's list replaces
+/// the joiner's (same places; ones the host doesn't have are gone), and each game brings them to life near its own
+/// player as usual.
 ///
-/// The game only makes creatures while loading a world, so there's nothing to share about new ones.
+/// Asleep, nobody needs to run one: it lies in the same place everywhere. Whoever wakes it (or hits it later) has
+/// their game run it, because it reacts to that game's player; the others show a copy that follows (if they're near
+/// enough to have it out), and remember where it went. When it calms down, its player leaves, or it's too far from
+/// them, it's asleep where it is. Killed, caught or exploded: gone for everyone (the one who did it gets the loot).
 /// Polled, no hooks.
 /// </summary>
 internal static class Creatures
@@ -41,8 +45,10 @@ internal static class Creatures
         public Vector3 Target, LastPos, LastSeen;
         public float TargetYaw, Speed;
 
+        public bool Active;         // the game has it out (near our player)
+
         public Component Body => Kind == CreatureKind.Mandragora ? M : X;
-        public bool Exists { get { var b = Body; return b != null && !b.WasCollected && b; } }
+        public bool Exists { get { var b = Body; return Active && b != null && !b.WasCollected && b; } }
     }
 
     private static readonly Dictionary<string, Local> All = new();
@@ -54,7 +60,8 @@ internal static class Creatures
     private static IntPtr _player;
     private static NetMode _mode;
     private static bool _ready, _stopped;
-    private static double _nextPoll, _nextSync;
+    private static double _nextPoll, _nextSync, _nextRescan;
+    private const double RescanInterval = 10;
     private static HashSet<string> _seen;
     private static int _logBudget = 40;
 
@@ -127,6 +134,20 @@ internal static class Creatures
         }
         if (!_ready) return;
 
+        // New ones in the host's list (the game adds some later, e.g. when fields grow back): tell everyone.
+        if (IsHost && now >= _nextRescan)
+        {
+            _nextRescan = now + RescanInterval;
+            int before = All.Count;
+            Scan();
+            if (All.Count > before)
+            {
+                foreach (var id in All.Keys) if (!Table.Has(id)) Table.Add(id);
+                Log($"Creatures: {All.Count - before} new; sharing {All.Count}.");
+                SendList(null);
+            }
+        }
+
         ReadPoses();
         Follow();
         if (now < _nextPoll) return;
@@ -134,22 +155,121 @@ internal static class Creatures
         Poll(now);
     }
 
-    /// <summary>What this game made while loading, by the game's own ids.</summary>
+    /// <summary>Every creature in this game's list that's still around (out or not).</summary>
     private static void Scan()
     {
-        foreach (var kv in Game.World._mandragoras)
-            if (Alive(kv.Value) && !kv.Value.IsDead) Track(new Local { Id = kv.Key, Kind = CreatureKind.Mandragora, M = kv.Value });
-        foreach (var kv in Game.World._explosiveCarrots)
-            if (Alive(kv.Value)) Track(new Local { Id = kv.Key, Kind = CreatureKind.Explosive, X = kv.Value });
+        var w = Game.World;
+        foreach (var kv in w._mandragoraSpawns)
+            if (kv.Value?.State != null && !kv.Value.State.Removed && !All.ContainsKey(kv.Key))
+                Track(new Local { Id = kv.Key, Kind = CreatureKind.Mandragora });
+        foreach (var kv in w._explosiveCarrotSpawns)
+            if (kv.Value?.State != null && !kv.Value.State.Removed && !All.ContainsKey(kv.Key))
+                Track(new Local { Id = kv.Key, Kind = CreatureKind.Explosive });
+        Refresh(silent: true);
+    }
+
+    // ---- The game's list ---------------------------------------------------------------------------------
+
+    private static WorldService.CreatureSpawn<Mandragora, MandragoraSave> MSpawn(string id) =>
+        Game.World._mandragoraSpawns.TryGetValue(id, out var s) ? s : null;
+
+    private static WorldService.CreatureSpawn<ExplosiveCarrot, ExplosiveCarrotSave> XSpawn(string id) =>
+        Game.World._explosiveCarrotSpawns.TryGetValue(id, out var s) ? s : null;
+
+    /// <summary>Gone from the game's list (killed, caught, exploded, or never there).</summary>
+    private static bool Removed(Local c)
+    {
+        if (c.Kind == CreatureKind.Mandragora) { var s = MSpawn(c.Id); return s == null || s.State == null || s.State.Removed; }
+        var x = XSpawn(c.Id); return x == null || x.State == null || x.State.Removed;
+    }
+
+    /// <summary>Where the game keeps it while it's put away.</summary>
+    private static Vector3 Saved(Local c)
+    {
+        if (c.Kind == CreatureKind.Mandragora) { var s = MSpawn(c.Id)?.State; return s != null ? s.Position : c.LastSeen; }
+        var x = XSpawn(c.Id)?.State; return x != null && x.HasPosition ? x.Position : c.LastSeen;
+    }
+
+    /// <summary>Move it in the game's list, so it comes out there next time.</summary>
+    private static void Store(Local c, Vector3 at, float yaw)
+    {
+        if (c.Kind == CreatureKind.Mandragora)
+        {
+            var s = MSpawn(c.Id)?.State;
+            if (s == null) return;
+            s.Position = at;
+            s.Rotation = Quaternion.Euler(0, yaw, 0);
+            s.HasDestination = false;
+        }
+        else
+        {
+            var s = XSpawn(c.Id)?.State;
+            if (s == null) return;
+            s.Position = at;
+            s.HasPosition = true;
+        }
+    }
+
+    /// <summary>Which creature (if any) the game has out for each entry right now. Creatures are reused for other
+    /// entries once put away, so this is looked up again every time.</summary>
+    private static void Refresh(bool silent = false)
+    {
+        foreach (var c in All.Values)
+        {
+            Component actor = null;
+            if (c.Kind == CreatureKind.Mandragora) { var s = MSpawn(c.Id); c.M = s != null && Alive(s.Actor) ? s.Actor : null; actor = c.M; }
+            else { var s = XSpawn(c.Id); c.X = s != null && Alive(s.Actor) ? s.Actor : null; actor = c.X; }
+            bool active = actor != null && actor.gameObject.activeInHierarchy;
+            if (active == c.Active) continue;
+            c.Active = active;
+            if (active) CameOut(c, silent);
+            else PutAway(c, actor);
+        }
+    }
+
+    /// <summary>The game brought it out near our player.</summary>
+    private static void CameOut(Local c, bool silent)
+    {
+        c.Hp = HealthOf(c);
+        c.LastPos = c.LastSeen = c.Body.transform.position;
+        if (c.Owner != 0 && c.Owner != Me) MakeCopy(c);
+        else if (!silent && (c.Body.transform.position - c.Target).sqrMagnitude > 1f && c.Target != default) MakeReal(c, awake: false);
+    }
+
+    /// <summary>The game put it away (we went too far from it). Not gone: it's asleep where it was.</summary>
+    private static void PutAway(Local c, Component actor)
+    {
+        if (c.Copy)
+        {
+            // It's reused for others once put away: switch its own behaviour back on.
+            c.Copy = false;
+            try
+            {
+                if (actor is Mandragora m && Alive(m)) { m.enabled = true; if (m.Agent != null) m.Agent.enabled = true; }
+                else if (actor is ExplosiveCarrot x && Alive(x)) { x.enabled = true; if (x._agent != null) x._agent.enabled = true; }
+            }
+            catch { }
+            Store(c, c.Target, c.TargetYaw);
+        }
+        if (c.Owner == Me)
+        {
+            var p = c.LastSeen;
+            c.Target = p;
+            if (!IsHost) { c.Owner = 0; Channel.Send(MsgType.CreatureRelease, CreatureWire.Encode(c.Id, 0, p.x, p.y, p.z, c.TargetYaw)); }
+            else if (Table.Release(Me, c.Id)) Announce(c, 0);
+        }
+        c.M = null; c.X = null;
     }
 
     private static void Poll(double now)
     {
+        Refresh();
         List<Local> vanished = null;
         Outgoing.Clear();
         foreach (var c in All.Values)
         {
-            if (!c.Exists || IsOver(c)) { (vanished ??= new()).Add(c); continue; }
+            if ((c.Exists && IsOver(c)) || Removed(c)) { (vanished ??= new()).Add(c); continue; }
+            if (!c.Exists) continue; // put away: asleep, or someone else runs it
             var pos = c.Body.transform.position;
             c.LastSeen = pos;
             float hp = HealthOf(c);
@@ -175,7 +295,7 @@ internal static class Creatures
         foreach (var c in vanished)
         {
             // A copy only dies here if we killed it ourselves. Either way it's over.
-            bool exploded = c.Kind == CreatureKind.Explosive && !c.Exists;
+            bool exploded = c.Kind == CreatureKind.Explosive && c.X != null && (!Alive(c.X) || c.X._hasExploded);
             var p = c.LastSeen;
             Untrack(c);
             if (IsHost) Table.Remove(c.Id);
@@ -213,10 +333,11 @@ internal static class Creatures
                 var one = ObjectPose.Encode(new[] { p }, creatures: true);
                 Plugin.Net.Broadcast(one, except: from);
             }
-            if (!c.Copy) continue;
+            if (c.Owner == 0 || c.Owner == Me) continue;
             c.Target = new Vector3(p.X, p.Y, p.Z);
             c.TargetYaw = p.Yaw;
             c.Speed = p.Flags / 10f;
+            if (!c.Exists) Store(c, c.Target, c.TargetYaw); // not out here: it comes out where it's got to
         }
     }
 
@@ -273,7 +394,7 @@ internal static class Creatures
 
     private static byte[] OwnerMessage(Local c, uint owner)
     {
-        Vector3 p = c.Copy ? c.Target : c.Exists ? c.Body.transform.position : c.LastSeen;
+        Vector3 p = c.Copy ? c.Target : c.Exists ? c.Body.transform.position : c.Owner != 0 && c.Owner != Me ? c.Target : Saved(c);
         float yaw = c.Copy ? c.TargetYaw : c.Exists ? c.Body.transform.eulerAngles.y : 0;
         return CreatureWire.Encode(c.Id, owner, p.x, p.y, p.z, yaw);
     }
@@ -290,7 +411,7 @@ internal static class Creatures
         bool wasMine = c.Owner == Me;
         c.Owner = owner;
         c.ClaimedAt = 0;
-        if (!c.Exists) return;
+        if (!c.Exists) { if (at != default) { c.Target = at; Store(c, at, c.TargetYaw); } return; }
         if (owner == Me) { if (c.Copy) MakeReal(c, awake: true); c.LastPos = c.Body.transform.position; }
         else if (owner != 0) MakeCopy(c);
         else if (c.Copy || !wasMine) { if (at != default) c.Target = at; MakeReal(c, awake: false); }
@@ -320,7 +441,7 @@ internal static class Creatures
         }
         if (!All.TryGetValue(m.Id, out var c)) return;
         Untrack(c);
-        if (!c.Exists) return;
+        if (!c.Exists) { MarkRemoved(c); Log($"Creatures: {c.Kind} {(m.Value == 1 ? "exploded" : "is gone")} for another player."); return; }
         if (m.Value == 1 && c.X != null)
         {
             // The bang, and it throws us about if we're close, as alone (the game checks the distance, and we drop
@@ -329,7 +450,7 @@ internal static class Creatures
             try { Game.World.PlayExplosionVfx(at, c.X._explosionRadius); } catch { } // the game's bang: effect and sound
             try { c.X.PushPlayer(at); } catch (Exception e) { Log($"Creatures: couldn't throw you about ({e.Message})."); }
         }
-        RemoveForGood(c);
+        MarkRemoved(c);
         Log($"Creatures: {c.Kind} {(m.Value == 1 ? "exploded" : "is gone")} for another player.");
     }
 
@@ -340,11 +461,13 @@ internal static class Creatures
         var list = new List<CreatureEntry>();
         foreach (var c in All.Values)
         {
-            if (!c.Exists) continue;
-            var t = c.Body.transform;
-            Vector3 p = c.Copy ? c.Target : t.position;
-            var e = new CreatureEntry { Id = c.Id, Kind = c.Kind, Owner = c.Owner, Px = p.x, Py = p.y, Pz = p.z, Yaw = t.eulerAngles.y, Health = HealthOf(c) };
-            if (c.M != null && Game.World._mandragoraAreaIds.ContainsKey(c.Id)) e.Area = Game.World._mandragoraAreaIds[c.Id];
+            if (Removed(c)) continue;
+            Vector3 p; float yaw;
+            if (c.Exists) { var t = c.Body.transform; p = c.Copy ? c.Target : t.position; yaw = c.Copy ? c.TargetYaw : t.eulerAngles.y; }
+            else if (c.Owner != 0 && c.Owner != Me) { p = c.Target; yaw = c.TargetYaw; }
+            else { p = Saved(c); yaw = c.Kind == CreatureKind.Mandragora ? ((Quaternion)MSpawn(c.Id).State.Rotation).eulerAngles.y : 0; }
+            var e = new CreatureEntry { Id = c.Id, Kind = c.Kind, Owner = c.Owner, Px = p.x, Py = p.y, Pz = p.z, Yaw = yaw, Health = c.Exists ? HealthOf(c) : 0 };
+            if (c.Kind == CreatureKind.Mandragora) e.Area = MSpawn(c.Id)?.State?.AreaId ?? "";
             list.Add(e);
         }
         foreach (var packet in CreatureWire.EncodeList(list))
@@ -373,10 +496,9 @@ internal static class Creatures
         foreach (var c in new List<Local>(All.Values))
         {
             if (_seen.Contains(c.Id)) continue;
-            // Ours alone (our own save's): not in the host's world.
+            // Ours alone (our own save's, or gone in the host's world).
             Untrack(c);
-            Forget(c.Id);
-            if (c.Exists) Object.Destroy(c.Body.gameObject);
+            MarkRemoved(c);
             removed++;
         }
         _seen = null;
@@ -388,39 +510,69 @@ internal static class Creatures
     {
         var w = Game.World;
         var pos = new Vector3(e.Px, e.Py, e.Pz);
-        if (!All.TryGetValue(e.Id, out var c) || !c.Exists)
-        {
-            if (c != null) Untrack(c);
-            Forget(e.Id); // a leftover entry for one that's dead in our save
-            c = new Local { Id = e.Id, Kind = e.Kind };
-            if (e.Kind == CreatureKind.Mandragora)
-            {
-                if (!w._saveAreas.ContainsKey(e.Area)) { Log($"Creatures: no field area '{e.Area}' here."); return; }
-                c.M = w.SpawnMandragora(pos, w._saveAreas[e.Area], e.Id);
-            }
-            else c.X = w.SpawnExplosiveCarrot(pos, e.Id);
-            if (!c.Exists) return;
-            Track(c);
-        }
+        if (!Ensure(e, pos)) return;
+        if (!All.TryGetValue(e.Id, out var c)) { c = new Local { Id = e.Id, Kind = e.Kind }; Track(c); }
         c.Target = pos;
         c.TargetYaw = e.Yaw;
-        if (e.Owner != 0 && e.Owner != Me) { c.Owner = e.Owner; MakeCopy(c); }
+        Store(c, pos, e.Yaw);
+        Refresh(silent: true);
+        if (e.Owner != 0 && e.Owner != Me) { c.Owner = e.Owner; if (c.Exists) MakeCopy(c); }
         else if (e.Owner == 0)
         {
             c.Owner = 0;
-            if (c.Copy || (c.Body.transform.position - pos).sqrMagnitude > 0.25f) MakeReal(c, awake: false);
+            if (c.Exists && (c.Copy || (c.Body.transform.position - pos).sqrMagnitude > 0.25f)) MakeReal(c, awake: false);
         }
-        c.Hp = HealthOf(c);
+        if (c.Exists) c.Hp = HealthOf(c);
     }
 
-    /// <summary>The game's own books: without this it would count the creature as caught.</summary>
-    private static void Forget(string id)
+    /// <summary>Make sure our list has it, and that it isn't gone in our world (it isn't in the host's).</summary>
+    private static bool Ensure(CreatureEntry e, Vector3 pos)
     {
         var w = Game.World;
-        w._mandragoras.Remove(id);
-        w._mandragoraZones.Remove(id);
-        w._mandragoraAreaIds.Remove(id);
-        w._explosiveCarrots.Remove(id);
+        if (e.Kind == CreatureKind.Mandragora)
+        {
+            var s = MSpawn(e.Id);
+            if (s == null)
+            {
+                if (!w._saveAreas.ContainsKey(e.Area)) { Log($"Creatures: no field area '{e.Area}' here."); return false; }
+                var st = new MandragoraSave { AreaId = e.Area, Position = pos, Rotation = Quaternion.Euler(0, e.Yaw, 0), Activity = MandragoraActivity.Sleeping };
+                w.RegisterMandragoraSpawn(e.Id, w._saveAreas[e.Area].TryCast<FieldArea>(), st);
+                return MSpawn(e.Id) != null;
+            }
+            if (s.State == null || s.State.Removed)
+            {
+                if (Alive(s.Actor)) return false; // out and dead here: leave it to the game
+                s.State = new MandragoraSave { AreaId = e.Area, Position = pos, Rotation = Quaternion.Euler(0, e.Yaw, 0), Activity = MandragoraActivity.Sleeping };
+            }
+            return true;
+        }
+        else
+        {
+            var s = XSpawn(e.Id);
+            if (s == null)
+            {
+                w.RegisterExplosiveCarrotSpawn(e.Id, new ExplosiveCarrotSave { Position = pos, HasPosition = true }, w.FindCreatureField(pos));
+                return XSpawn(e.Id) != null;
+            }
+            if (s.State == null || s.State.Removed)
+            {
+                if (Alive(s.Actor)) return false;
+                s.State = new ExplosiveCarrotSave { Position = pos, HasPosition = true };
+            }
+            return true;
+        }
+    }
+
+    /// <summary>Gone for good in our game's list too (and if it's out, put away without a reward).</summary>
+    private static void MarkRemoved(Local c)
+    {
+        try
+        {
+            if (c.Exists) RemoveForGood(c);
+            if (c.Kind == CreatureKind.Mandragora) { var s = MSpawn(c.Id); if (s != null) { s.State ??= new MandragoraSave(); s.State.Removed = true; } }
+            else { var s = XSpawn(c.Id); if (s != null) { s.State ??= new ExplosiveCarrotSave(); s.State.Removed = true; } }
+        }
+        catch (Exception e) { Log($"Creatures: couldn't put one away: {e.Message}"); }
     }
 
     // ---- The game's creatures ------------------------------------------------------------------------
@@ -505,9 +657,7 @@ internal static class Creatures
     {
         All[c.Id] = c;
         ByHash[CreatureWire.Hash(c.Id)] = c;
-        c.LastPos = c.LastSeen = c.Target = c.Body.transform.position;
-        c.TargetYaw = c.Body.transform.eulerAngles.y;
-        c.Hp = HealthOf(c);
+        c.LastPos = c.LastSeen = c.Target = Saved(c);
     }
 
     private static void Untrack(Local c)

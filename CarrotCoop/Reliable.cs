@@ -57,6 +57,10 @@ internal enum MsgType : byte
     Replanted = 47,     // host -> everyone: these carrots were planted again (and who pulled the lever)
     InventoryReport = 48, // joiner -> host: carrots I carry, per field (so the lever doesn't think they're lost)
     RobotInteract = 49, // joiner -> host: I petted / woke this robot
+    RobotPropeller = 50, // joiner -> host: I put a propeller on this robot
+    BeaconPlace = 51,   // someone placed the robot beacon here (relayed): one team beacon
+    StatsReport = 52,   // joiner -> host: my statistics while playing together
+    StatsTable = 53,    // host -> everyone: everyone's statistics
 }
 
 /// <summary>Wire format for reliable messages and their acknowledgements.</summary>
@@ -171,6 +175,9 @@ internal sealed class ReliableChannel
     /// <summary>The link whose message is being handled right now (null outside handlers).</summary>
     public Link From { get; private set; }
 
+    /// <summary>Set by a handler (host) to not pass the message being handled on to the others.</summary>
+    public bool Veto { get; set; }
+
     public ReliableChannel(Peer net, uint session = 0)
     {
         Session = session != 0 ? session : (uint)Random.Shared.Next(1, int.MaxValue);
@@ -182,7 +189,7 @@ internal sealed class ReliableChannel
     /// <summary>Shared game events: the host passes these on from one joiner to all the others.</summary>
     public static bool IsRelayed(MsgType t) =>
         t is MsgType.Harvest or MsgType.UpgradeLevel or MsgType.Unlock or MsgType.PlayerInfo or MsgType.Ping
-            or MsgType.WorldPart or MsgType.PlayerLook or MsgType.Chat or MsgType.TutorialRecord or MsgType.PullProgress or MsgType.Achievement;
+            or MsgType.WorldPart or MsgType.PlayerLook or MsgType.Chat or MsgType.TutorialRecord or MsgType.PullProgress or MsgType.Achievement or MsgType.BeaconPlace;
 
     public int PendingCount => _net.Links.Sum(l => l.Unacked.Count);
     public int PendingTo(Link l) => l.Unacked.Count;
@@ -314,10 +321,11 @@ internal sealed class ReliableChannel
     private void Deliver(Link l, in ReliableWire.Message m)
     {
         From = l;
+        Veto = false;
         try
         {
             if (_handlers.TryGetValue(m.Type, out var h)) h(m.Payload);
-            if (_net.Mode == NetMode.Host && IsRelayed(m.Type)) Broadcast(m.Type, m.Payload, except: l);
+            if (_net.Mode == NetMode.Host && IsRelayed(m.Type) && !Veto) Broadcast(m.Type, m.Payload, except: l);
         }
         catch (Exception e) { Plugin.Logger?.LogError($"Error handling {m.Type} from {l}: {e}"); }
         finally { From = null; }

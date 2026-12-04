@@ -16,7 +16,7 @@ their own copy of the game.
 | World unlocks | Purchases, gates, zones, fields, teleports, tools, robots, sell points, chests, great gates, elevator hatches, key pillars, carrot vision, and every mandragora placed in a teleport stone or teleport (so nobody pays for the same stone twice) |
 | Used-up things | Pulled props are gone for everyone |
 | Creatures | Mandragoras and explosive carrots are the same ones in the same places for everyone, and you see them flee from or chase the player who woke them. Killed, caught or exploded: gone for everyone; whoever did it gets the loot |
-| Robots | Only the host's game runs robots; everyone else sees them follow the host's (wheels and digging animated), so they don't earn several times over. Anyone can look at a robot (name, price, prompt) and buy, pet or wake it; the host's robot reacts for everyone |
+| Robots | Only the host's game runs robots; everyone else sees them follow the host's (wheels and digging animated), so they don't earn several times over. Anyone can look at a robot (name, price, prompt) and buy, pet, wake, carry it or put a propeller on it, as in single player; the host's robot reacts for everyone. There's one beacon for the team: wherever anyone places theirs, the robots go |
 | Carrot boxes | Everyone sees the same boxes and can carry, throw and sell them. Each box is sold once, and the coins go to the team wallet. A box another player carries floats in front of them |
 | Field progress | Every carrot anyone sells counts for its field, so fields, key pillars, zones and bonuses complete for everyone |
 | World | Collectables, energy balls, elevators, doors, fountains (and the bonus they give, for the whole team), and a finished tutorial |
@@ -28,13 +28,14 @@ their own copy of the game.
 | Smoothness | Other players are shown just far enough behind to stay smooth on their connection |
 | Waypoint | **Shift + ping** sets one that stays, also on the map; Shift + ping near it takes it away |
 | Ping marker | Middle-click to mark where you're looking: a small diamond on everyone's screen with your name and the distance, shooter-style |
-| Joining | A joiner gets the host's wallet, upgrades, unlocks, harvested carrots, carrot boxes and tutorial progress |
+| Joining | A joiner starts right beside the host and gets the host's wallet, upgrades, unlocks, harvested carrots, carrot boxes and tutorial progress. Their own save's progress stays out of the host's world: upgrades go back to the host's levels and carrots they carried are set aside (all of it comes back with their save next launch) |
 
 | Pulling | A carrot someone is pulling rises out of the ground in everyone's game as it happens; two players pulling the same carrot add up |
 | Joining from the menu | While a friend is hosting, the main menu says so: **F7** loads your save and joins them. Steam's "Join Game" works from the menu too |
 | Achievements | A Steam achievement anyone gets while playing together goes to everyone (each through their own game and Steam account); rake hits count for everyone's progress. A late joiner gets the ones earned so far that session |
 | Updates | When the game starts, the updater (BepInEx\patchers\CarrotCoop) checks GitHub for a newer CarrotCoop and installs it before the mod loads; a message says so in game. Offline it just starts as it is |
 | Replant lever | Anyone can pull it; the host's game works out which carrots are missing (counting what every player carries, so nobody's carrots are planted twice) and the same carrots grow back for everyone |
+| Statistics | **F10**: carrots pulled and collected, coins, targets, coin piles, longest box throw, time together and favourite tool, per player and for the team, this session or all time (press again). The host keeps everyone's all-time numbers (BepInEx\config\CarrotCoop-stats.txt), and the game's own end screen counts the whole team |
 | Host leaving | When the host quits (or is gone for 45 seconds), everyone else goes back to the main menu |
 | Loose carrots | Dug-up carrots fly in everyone's game as they're dug or hit, and lie on the ground in every game once they land; whoever collects one (player, robot or drone) takes it for everyone. If two players grab the same carrot at once, the later one gives it back |
 
@@ -134,6 +135,8 @@ Settings are in `<game folder>\BepInEx\config\local.carrotcoop.cfg` (created the
 | Network | PlayerModel | Farmer | Your body as others see it: `Farmer`, `Rabbit`, `Snowman`, `Carrot`. Also changed in the player list (F9) |
 | Network | MenuJoin | true | Show friends who are hosting on the main menu, and join them from there |
 | Network | MapMarkers | true | Show teammates, pings and waypoints on the map |
+| Network | StatsKey | F10 | Shows statistics: this session, then all time, then hides them |
+| Network | StartAtHost | true | When you join someone, start right beside them instead of where your own save left you |
 | Network | LeaveWhenHostLeaves | true | When the host quits, or isn't heard from for HostSilentSeconds, go back to the main menu |
 | Network | HostSilentSeconds | 45 | How long without the host before giving up on them (10 or more) |
 | Network | NoPause | true | While someone is connected, your pause menu doesn't stop the world, and alt-tabbing doesn't open it |
@@ -152,6 +155,7 @@ Settings are in `<game folder>\BepInEx\config\local.carrotcoop.cfg` (created the
 | Sync | Creatures | true | Share mandragoras and explosive carrots (needs Economy) |
 | Sync | Boxes | true | Share carrot boxes (needs Economy) |
 | Sync | LooseCarrots | true | Share dug-up carrots lying on the ground (needs Harvest) |
+| Sync | Statistics | true | Count everyone's statistics while playing together |
 | Sync | ReplantLever | true | Share the replant lever: the host decides what grows back, for everyone (needs Harvest) |
 | Sync | Achievements | true | Share Steam achievements and rake-hit progress |
 | Sync | PullProgress | true | Show carrots others are pulling rising out of the ground (needs Harvest) |

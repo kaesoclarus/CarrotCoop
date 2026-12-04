@@ -27,11 +27,13 @@ settings to edit.
 - **Used-up things:** pulled props.
 - **Creatures:** the same mandragoras and explosive carrots for everyone, seen fleeing and chasing.
 - **Robots:** only the host's game runs them; everyone else sees them follow along, and anyone can look at, buy,
-  pet or wake one.
+  pet, wake, carry or fly one, and one beacon steers them for the whole team.
 - **Replant lever:** anyone can pull it; the same carrots grow back for everyone, and nobody's carried carrots are
   counted as lost.
+- **Statistics:** F10 shows what each player and the team did, this session and all time.
 - **Host leaving:** when the host quits, everyone else goes back to the main menu.
-- **Joining late:** a joiner gets the host's whole progress. Your own save is set aside and put back next launch,
+- **Joining late:** a joiner starts beside the host and gets the host's whole progress; nothing from the joiner's own
+  save carries into the host's world. Your own save is set aside and put back next launch,
   unless you choose to keep the co-op world as your save.
 - **Carrot boxes:** everyone sees, carries, throws, pushes and sells the same boxes.
 - **Explosions:** another player's explosive carrot throws you about if you're close, as it would alone.

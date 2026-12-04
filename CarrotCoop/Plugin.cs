@@ -161,6 +161,17 @@ public class Plugin : BasePlugin
             catch (Exception e) { Logger.LogWarning($"Joining from the main menu is off (couldn't hook the game): {e.Message}"); }
         }
 
+        Stats.Enabled = Config.Bind("Sync", "Statistics", true,
+            "Count everyone's statistics while playing together (shown with StatsKey; the host keeps them all-time).").Value;
+        Stats.SetKey(Config.Bind("Network", "StatsKey", "F10",
+            "Key that shows statistics: this session, then all time, then hides them.").Value);
+        if (Stats.Enabled)
+        {
+            try { Stats.Register(Reliable, BepInEx.Paths.ConfigPath); }
+            catch (Exception e) { Stats.Enabled = false; Logger.LogWarning($"Statistics are off: {e.Message}"); }
+        }
+        JoinSpot.Enabled = Config.Bind("Network", "StartAtHost", true,
+            "When you join someone, start right beside them instead of where your own save left you.").Value;
         HostLeave.Enabled = Config.Bind("Network", "LeaveWhenHostLeaves", true,
             "When the host quits (or is gone for HostSilentSeconds), everyone else goes back to the main menu.").Value;
         HostLeave.SilentSeconds = Math.Max(10, Config.Bind("Network", "HostSilentSeconds", 45,
@@ -342,7 +353,7 @@ public class Plugin : BasePlugin
                        $"economy sync {(EconomyEnabled ? "on" : "off")}, unlock sync {(UnlocksEnabled ? "on" : "off")}");
     }
 
-    internal const string Version = "0.15.0";
+    internal const string Version = "0.16.0";
 
     /// <summary>The game's code and Unity's (the interop assemblies), as opposed to .NET, BepInEx and Harmony.</summary>
     internal static bool IsGameAssembly(System.Reflection.Assembly a)
@@ -456,6 +467,9 @@ internal static class PlayerUpdatePatch
 
             try { Achievements.Tick(); } catch { }
 
+            try { JoinSpot.Tick(__instance); }
+            catch (Exception e) { JoinSpot.Enabled = false; Plugin.Logger.LogError($"Join spot stopped: {e}"); }
+
             try { HostLeave.Tick(); }
             catch (Exception e) { HostLeave.Enabled = false; Plugin.Logger.LogError($"Host-left check stopped: {e}"); }
 
@@ -561,6 +575,12 @@ internal static class PlayerUpdatePatch
             {
                 try { Pings.Tick(); }
                 catch (Exception e) { _pingsFailed = true; Plugin.Logger.LogError($"Ping markers stopped: {e}"); }
+            }
+
+            if (Hud.Enabled && Stats.Enabled)
+            {
+                try { Stats.Tick(); }
+                catch (Exception e) { Stats.Enabled = false; Plugin.Logger.LogError($"Statistics stopped: {e}"); }
             }
 
             if (Hud.Enabled && !_statusFailed)

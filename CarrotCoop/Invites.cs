@@ -1,4 +1,5 @@
 using System;
+using Il2CppInterop.Runtime;
 using TryMyGames.Platform;
 using UnityEngine.InputSystem;
 
@@ -52,7 +53,7 @@ internal static class Invites
         }
         var (id, name) = steam.HostingFriends[0];
         int others = steam.HostingFriends.Count - 1;
-        Hud.SetPrompt($"{name}{(others > 0 ? $" (+{others} more)" : "")} is hosting CarrotCoop. Press {JoinKey} to join them (their progress gets added to this save).");
+        Hud.SetPrompt($"{name}{(others > 0 ? $" (+{others} more)" : "")} is hosting CarrotCoop. Press {JoinKey} to join them (your own save is set aside until next launch).");
 
         if (KeyPressed())
         {
@@ -86,10 +87,8 @@ internal static class Invites
     {
         var session = CrossPlatform._session;
         if (session == null) return 0;
-        var pending = session.PendingInvite;
-        if (pending == null || !pending.HasValue) return 0;
-        string js = pending.Value.JoinString ?? "";
-        if (js == _lastJoinString) return 0;
+        string js = ReadPendingJoinString(session);
+        if (js == null || js == _lastJoinString) return 0;
         _lastJoinString = js;
         Plugin.Logger.LogInfo($"Steam join request received in game: '{js}'");
 
@@ -97,5 +96,49 @@ internal static class Invites
         if (id == 0) return 0; // not ours: leave it for the game
         session.ClearPendingInvite();
         return id;
+    }
+
+    // The session module keeps the invite as a SessionInvite? field. Its getter can't be called from here when there's
+    // no invite (the interop layer tries to wrap the empty value and throws), so the field is read in place:
+    // Nullable<SessionInvite> = { bool hasValue; SessionInvite value }, and SessionInvite holds the join string.
+    private static IntPtr _fieldClass;
+    private static int _fieldOffset = -1, _hasValueOffset, _valueOffset, _joinOffset;
+
+    private static string NoInvites(string why)
+    {
+        Plugin.Logger.LogInfo($"Steam invites from the game can't be read ({why}); the join prompt still works.");
+        return null;
+    }
+
+    private static unsafe string ReadPendingJoinString(ISessionModule session)
+    {
+        var obj = session.Pointer;
+        if (obj == IntPtr.Zero) return null;
+        var klass = IL2CPP.il2cpp_object_get_class(obj);
+        if (klass != _fieldClass)
+        {
+            _fieldClass = klass;
+            _fieldOffset = -1;
+            var f = IL2CPP.il2cpp_class_get_field_from_name(klass, "_pendingInvite");
+            if (f == IntPtr.Zero) return NoInvites("this session module keeps no invites");
+            var nullable = IL2CPP.il2cpp_class_from_type(IL2CPP.il2cpp_field_get_type(f));
+            var hv = IL2CPP.il2cpp_class_get_field_from_name(nullable, "hasValue");
+            var v = IL2CPP.il2cpp_class_get_field_from_name(nullable, "value");
+            if (hv == IntPtr.Zero || v == IntPtr.Zero) return NoInvites("unexpected Nullable layout");
+            var invite = IL2CPP.il2cpp_class_from_type(IL2CPP.il2cpp_field_get_type(v));
+            var j = IL2CPP.il2cpp_class_get_field_from_name(invite, "<JoinString>k__BackingField");
+            if (j == IntPtr.Zero) j = IL2CPP.il2cpp_class_get_field_from_name(invite, "JoinString");
+            if (j == IntPtr.Zero) return NoInvites("SessionInvite has no join string");
+            int header = IntPtr.Size * 2; // value-type field offsets count the object header they'd have when boxed
+            _hasValueOffset = (int)IL2CPP.il2cpp_field_get_offset(hv) - header;
+            _valueOffset = (int)IL2CPP.il2cpp_field_get_offset(v) - header;
+            _joinOffset = (int)IL2CPP.il2cpp_field_get_offset(j) - header;
+            _fieldOffset = (int)IL2CPP.il2cpp_field_get_offset(f);
+        }
+        if (_fieldOffset < 0) return null;
+        byte* field = (byte*)obj + _fieldOffset;
+        if (field[_hasValueOffset] == 0) return null;
+        var str = *(IntPtr*)(field + _valueOffset + _joinOffset);
+        return str == IntPtr.Zero ? "" : IL2CPP.Il2CppStringToManaged(str);
     }
 }

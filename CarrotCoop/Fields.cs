@@ -38,7 +38,7 @@ internal static class Fields
         if (!_ready) return IsJoiner ? "Fields: waiting for the host" : "Fields: not loaded yet";
         int done = 0;
         foreach (var l in All.Values) if (Alive(l.F) && l.F.IsComplete) done++;
-        return $"Fields: {done}/{All.Count} complete";
+        return $"Fields: {done} complete";
     }
 
     public static void Register(ReliableChannel ch)
