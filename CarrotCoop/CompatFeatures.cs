@@ -15,7 +15,7 @@ internal static partial class Compat
     {
         "HarvestSync" or "HarvestPatches" or "Pulls" => Harvest,
         "Economy" => Economy,
-        "Unlocks" => Unlocks,
+        "Unlocks" or "WorldExtras" or "WorldExtrasPatches" => Unlocks,
         "Ghost" or "Figure" => Ghost,
         "Hud" or "HudView" or "NameTag" or "StatusPanel" => HudFeature,
         "Invites" or "MenuJoin" or "MenuJoinPatch" or "HostLeave" or "HostLeavePatches" or "HostQuitPatch" or "JoinSpot" or "Stats" => Invites,

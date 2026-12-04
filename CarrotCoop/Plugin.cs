@@ -20,6 +20,7 @@ public class Plugin : BasePlugin
     internal static ReliableChannel Reliable;
     internal static bool EconomyEnabled;
     internal static bool UnlocksEnabled;
+    internal static bool WorldExtrasEnabled;
     internal static float SendRate;
     internal static string GhostMaterialMode;
     internal static bool HarvestEnabled;
@@ -231,13 +232,15 @@ public class Plugin : BasePlugin
         }
         if (EconomyEnabled && Config.Bind("Sync", "Unlocks", true,
                 "Share world unlocks: purchases, gates, zones, fields, teleports, tools, robots, sell points, chests, " +
-                "great gates, hatches, key pillars, carrot vision. Needs Economy on (it refunds double charges).").Value)
+                "great gates, hatches, key pillars, carrot vision, coin piles, targets, safes, cats, propeller boxes, loose keys. Needs Economy on (it refunds double charges).").Value)
         {
             if (!compat.Ok(Compat.Unlocks)) Logger.LogWarning("Unlock sync disabled (game changed).");
             else
             {
                 Unlocks.Register(Reliable);
                 UnlocksEnabled = true;
+                try { harmony.PatchAll(typeof(WorldExtrasPatches)); WorldExtras.Register(Reliable); WorldExtrasEnabled = true; }
+                catch (Exception e) { Logger.LogWarning($"Safe code / loose key sync disabled: {e.Message}"); }
             }
         }
         if (Config.Bind("Sync", "Robots", true,
@@ -353,7 +356,7 @@ public class Plugin : BasePlugin
                        $"economy sync {(EconomyEnabled ? "on" : "off")}, unlock sync {(UnlocksEnabled ? "on" : "off")}");
     }
 
-    internal const string Version = "0.16.0";
+    internal const string Version = "0.17.0";
 
     /// <summary>The game's code and Unity's (the interop assemblies), as opposed to .NET, BepInEx and Harmony.</summary>
     internal static bool IsGameAssembly(System.Reflection.Assembly a)
@@ -502,6 +505,7 @@ internal static class PlayerUpdatePatch
                 try { Unlocks.Tick(__instance); }
                 catch (Exception e) { _unlocksFailed = true; Plugin.Logger.LogError($"Unlock sync stopped: {e}"); Hud.Show("CarrotCoop: unlock sync stopped after an error (see log).", warn: true, seconds: 15); }
             }
+            if (Plugin.WorldExtrasEnabled) WorldExtras.Tick();
 
             // Before the robots, so one just picked up isn't pulled back.
             if (Plugin.RobotCarryEnabled && !_robotCarryFailed)

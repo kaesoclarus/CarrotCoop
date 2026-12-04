@@ -12,7 +12,8 @@ namespace CarrotCoop;
 
 /// <summary>
 /// Shared world unlocks: purchases, gates, zones, fields, teleports, tools, robots, sell points, chests, great gates,
-/// elevator hatches, field key pillars, carrot vision, and each mandragora placed in a teleport stone or teleport.
+/// elevator hatches, field key pillars, carrot vision, each mandragora placed in a teleport stone or teleport, coin
+/// piles, shooting targets, safes, cats, reversed gates and propeller boxes.
 ///
 /// Same approach as Economy: poll each object's own "unlocked/open" flag (no hooks), and when one flips on locally,
 /// send its stable save ID. The other game finds the object with the same ID and unlocks it through the game's own
@@ -156,6 +157,38 @@ internal static class Unlocks
                 for (int i = 0; i < acts.Length; i++)
                     if (acts[i] != null) acts[i].SetActive(i < t._mandragoraCount);
             });
+        // Full-game world objects. Each is applied the way the game restores it from a save, so nothing pays out twice.
+        // Coin piles: the coins themselves reach the team wallet through Economy; here the pile just goes away.
+        Add<CoinPile>(19, "coin-pile", c => c.IsCollected, c => c.RestoreCoinPickup(true, 100000));
+        // Shooting targets: restored without effects (the target counter still counts it, as on loading).
+        Add<ShatterableTarget>(20, "target", t => t.IsShattered, t => t.RestoreShattered());
+        // Safes (their code is the host's, see WorldExtras) and cats: through their own world-loaded handler.
+        Add<Safe>(21, "safe", s => s.IsOpen, s =>
+        {
+            var save = WorldExtras.EmptySave();
+            save.OpenSafes.Add(IdOf(s));
+            s.OnWorldLoaded(save);
+        });
+        Add<CatCompanion>(22, "cat", c => c.IsBefriended, c =>
+        {
+            var save = WorldExtras.EmptySave();
+            save.BefriendedCats.Add(IdOf(c));
+            c.OnWorldLoaded(save);
+        });
+        // A gate opened from the far side swings the other way.
+        Add<Gate>(23, "gate-reversed", g => g._isReversed, g => g.SetReversed(true));
+        // A field's propeller box: one propeller for the team, whoever picks it up.
+        Add<PropellerBox>(24, "propeller-box", b => b.IsCollected, b =>
+        {
+            if (!b._isOpen)
+            {
+                b._isOpen = true;
+                if (b._lid != null) b._lid.localRotation = b.GetOpenLidRotation();
+            }
+            var p = b._propeller;
+            if (p != null && !p.IsCarried && !p.IsInstalled) { Object.Destroy(p.gameObject); b._propeller = null; }
+            b.MarkCollected();
+        });
         // Non-object kinds: handled specially in Poll/ApplyOne.
         KindByCode[100] = new Kind { Code = 100, Name = "tool" };
         KindByCode[101] = new Kind { Code = 101, Name = "carrot-vision" };

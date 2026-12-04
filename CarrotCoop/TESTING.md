@@ -82,6 +82,14 @@ start from: their own save is put back automatically next time they start the ga
       too, and the teleport opens for both once the last one is in.
 
 - [ ] Both sell carrots from the same field: both see the same field progress. Complete it: for both, one key.
+- [ ] One player pulls an elevator lever: the elevator starts and moves for the other too, and rides the same way.
+- [ ] One player picks up a coin pile: it's gone for the other, and the coins arrive only once.
+- [ ] One player shatters shooting targets: they're shattered for the other, and the target counter agrees.
+- [ ] The safe: both players see the clues on the same sell points, and the host's code opens it for both. One opens
+      it: it's open for the other.
+- [ ] One player befriends a cat: the other's game has it befriended too.
+- [ ] One player takes a field's propeller out of its box: the other's box is empty (no second propeller).
+- [ ] One player picks up a loose key: it's gone for the other, and the team gets one key.
 - [ ] Open a door, use an elevator and a fountain, pick up a collectable: the same in the other game. The fountain's bonus
       goes to both.
 

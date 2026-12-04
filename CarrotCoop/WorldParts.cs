@@ -93,27 +93,34 @@ internal static class WorldParts
                 if (g != null && WorldSaveId.For(g) == gateId) { b.RestoreDelivery(g, socket); return; }
             throw new InvalidOperationException("its gate isn't loaded here");
         });
-        Add<ElevatorPlatform>(3, false, e => Bytes(w => w.Write(e._targetIndex)), e => Bytes(w =>
+        // Elevators: where they're headed, and whether they're switched on (in the full game an elevator stays off
+        // until someone first pulls its lever, and that only switches it on in their own game).
+        Add<ElevatorPlatform>(3, false, e => Bytes(w => { w.Write(e._targetIndex); w.Write(e.enabled); }), e => Bytes(w =>
         {
             w.Write(e._targetIndex);
             var p = e._rigidbody.position;
             w.Write(p.x); w.Write(p.y); w.Write(p.z);
+            w.Write(e.enabled);
         }), (e, r, joining) =>
         {
             int target = r.ReadInt32();
             var p = new Vector3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+            bool on = r.BaseStream.Position < r.BaseStream.Length ? r.ReadBoolean() : true; // 0.16 and older: on
             int n = e._targets?.Length ?? 0;
             if (target < 0 || target >= n) return;
+            if (on && !e.enabled) e.enabled = true;
             if (joining && float.IsFinite(p.x + p.y + p.z))
             {
                 var s = e.Capture();
                 s.Position = p;
                 s.Velocity = Vector3.zero;
                 s.TargetIndex = target;
+                s.Enabled = on || s.Enabled;
                 e.Restore(s);
+                if (on && !e.enabled) e.enabled = true;
                 return;
             }
-            for (int i = 0; i < n && e._targetIndex != target; i++) e.NextTarget(); // starts it moving, with sound
+            if (e._targetIndex != target) e.SetTargetIndex(target); // starts it moving, with sound
         });
         Add<Door>(4, false, d => Bytes(w => { w.Write(d._isOpen); Write(w, d.Capture().TargetLocalRotation); }), null, (d, r, joining) =>
         {

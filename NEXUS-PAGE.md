@@ -5,7 +5,7 @@ The description below says the mod works with the full game. Before uploading, c
 version below if that needed a new build.
 
 **Name:** CarrotCoop - Co-op Multiplayer
-**Version:** 0.16.0
+**Version:** 0.17.0
 **Category:** Gameplay (or Multiplayer, if the game page has one)
 **Summary (short description, ~250 chars):**
 Play Quadrillion Carrots together: up to 4 players over Steam. Invite friends or join from Steam. Shared harvest,
@@ -38,7 +38,7 @@ This is version 0.16. It was made on the demo and tested there with simulated pl
 [*][b]Talking without voice:[/b] middle-click drops a "look here" marker, Shift + middle-click a waypoint, F6 quick chat with gestures, F9 the player list.
 [*][b]Planted carrots:[/b] a carrot anyone picks is gone for everyone, and one being pulled rises out of the ground for everyone as it happens.
 [*][b]Team wallet:[/b] coins, keys and mandragoras are shared. Two purchases at the same moment can't push it below zero.
-[*][b]Upgrades and unlocks:[/b] buying something gives it to everyone (paid once). Gates, zones, fields, teleports, tools, robots, sell points, chests, hatches, key pillars, carrot vision, mandragoras placed in teleports.
+[*][b]Upgrades and unlocks:[/b] buying something gives it to everyone (paid once). Gates, zones, fields, teleports, tools, robots, sell points, chests, hatches, key pillars, carrot vision, mandragoras placed in teleports, coin piles, shooting targets, safes (one code for everyone), cats, propeller boxes, loose keys.
 [*][b]Field progress:[/b] every carrot anyone sells counts, so fields, key pillars and zones complete for everyone.
 [*][b]World:[/b] collectables, energy balls, elevators, doors, fountains, pulled props.
 [*][b]Creatures:[/b] the same mandragoras and explosive carrots for everyone, seen fleeing and chasing. Explosions throw nearby players about.
