@@ -14,6 +14,11 @@ namespace CarrotCoop;
 /// collected, sent twice a second and recorded the same way in the other games, while their tutorial is running.
 /// Left out: what already happens in every game through sync (a field completing, a gate unlocking) and standing up
 /// in the intro (yours alone). A finished tutorial is shared by <see cref="WorldParts"/>.
+///
+/// The host's tutorial is the team's: the host also sends its whole progress (the game's TutorialProgress: how far
+/// each step is, the gates it opened, the intro and skip flags), when it changes and when someone joins. A joiner
+/// takes it as is the first time (whatever their own world's tutorial was at), and from then on keeps up with it, so
+/// everyone is on the host's step.
 /// </summary>
 internal static class Tutorial
 {
@@ -25,10 +30,21 @@ internal static class Tutorial
     private static IntPtr _caughtUpStep;
     private static int _logBudget = 20;
 
+    private const double StateEvery = 1, StateResend = 5;
+    private static byte[] _lastState;
+    private static double _nextState, _stateSentAt;
+    private static int _lastLinks;
+    private static bool _linked;        // joiner: we've taken the host's progress since joining
+    private static IntPtr _linkedTo;    // the tutorial that was for
+
     private static ReliableChannel Channel => Plugin.Reliable;
     private static bool Connected => Plugin.Net.Mode is NetMode.Host or NetMode.Join && Plugin.Net.Links.Count > 0;
 
-    public static void Register(ReliableChannel ch) => ch.On(MsgType.TutorialRecord, p => { if (!_stopped) OnRecord(p); });
+    public static void Register(ReliableChannel ch)
+    {
+        ch.On(MsgType.TutorialRecord, p => { if (!_stopped) OnRecord(p); });
+        ch.On(MsgType.TutorialState, p => { if (!_stopped) OnState(p); });
+    }
 
     public static void Stop() => _stopped = true;
 
@@ -51,6 +67,8 @@ internal static class Tutorial
 
     public static void Tick()
     {
+        if (!_stopped)
+            try { TickState(); } catch (Exception e) { if (_logBudget-- > 0) Plugin.Logger.LogWarning($"Tutorial (host's progress): {e.Message}"); }
         if (!_stopped && Peer.Now >= _nextCatchUp)
         {
             _nextCatchUp = Peer.Now + 1;
@@ -103,6 +121,7 @@ internal static class Tutorial
     private static void OnRecord(byte[] p)
     {
         if (!Running()) return; // ours is over (or not started): nothing to count
+        if (Plugin.Net.Mode == NetMode.Join && _linked) return; // the host's progress has it (counting both would count it twice)
         var tutorial = Game.World.Tutorial;
         _applying = true;
         try
@@ -115,6 +134,122 @@ internal static class Tutorial
         }
         finally { _applying = false; }
         if (_logBudget-- > 0) Plugin.Logger.LogInfo("Tutorial: counted another player's progress.");
+    }
+
+    // ---- The host's whole progress -----------------------------------------------------------------
+
+    private static TutorialProgress Progress() => Game.World?.Tutorial?._run?._progress;
+
+    private static void TickState()
+    {
+        if (!Connected) { _linked = false; _lastState = null; _lastLinks = 0; return; }
+        if (Plugin.Net.Mode != NetMode.Host || Peer.Now < _nextState) return;
+        _nextState = Peer.Now + StateEvery;
+        var pr = Progress();
+        if (pr == null) return;
+        var state = EncodeState(pr);
+        int links = Plugin.Net.Links.Count;
+        bool changed = _lastState == null || !state.AsSpan().SequenceEqual(_lastState);
+        if (!changed && links <= _lastLinks && Peer.Now < _stateSentAt + StateResend) { _lastLinks = links; return; }
+        _lastState = state;
+        _lastLinks = links;
+        _stateSentAt = Peer.Now;
+        Channel.Send(MsgType.TutorialState, state);
+    }
+
+    private static void OnState(byte[] p)
+    {
+        if (Plugin.Net.Mode != NetMode.Join) return;
+        var t = Game.World?.Tutorial;
+        var pr = Progress();
+        if (t == null || pr == null) return;
+        var s = DecodeState(p);
+        if (_linkedTo != t.Pointer) { _linked = false; _linkedTo = t.Pointer; }
+        bool first = !_linked;
+        var before = t.CurrentStep?.Id;
+
+        pr.Counts ??= new Il2CppSystem.Collections.Generic.Dictionary<string, int>();
+        if (first)
+        {
+            // Exactly the host's: what our own world's tutorial was at doesn't count while we're in theirs.
+            pr.Counts.Clear();
+            pr.UnlockedGateIds?.Clear();
+            pr.Skipped = s.Skipped;
+            pr.IntroCompleted = s.Intro;
+        }
+        else
+        {
+            if (s.Skipped) pr.Skipped = true;
+            if (s.Intro) pr.IntroCompleted = true;
+        }
+        foreach (var (id, n) in s.Counts)
+        {
+            // After the first time, never below what we have: our own progress may be on its way to the host.
+            if (!first && pr.Counts.TryGetValue(id, out var have) && have >= n) continue;
+            pr.Counts[id] = n;
+        }
+        if (s.Gates.Count > 0)
+        {
+            pr.UnlockedGateIds ??= new Il2CppSystem.Collections.Generic.HashSet<string>();
+            foreach (var g in s.Gates) pr.UnlockedGateIds.Add(g);
+        }
+        _linked = true;
+
+        var after = t.CurrentStep?.Id;
+        if (first || before != after)
+            Plugin.Logger.LogInfo(first
+                ? $"Tutorial: took the host's progress (now at \"{after ?? "done"}\"; was \"{before ?? "done"}\")."
+                : $"Tutorial: the host is on \"{after ?? "done"}\" now.");
+    }
+
+    internal sealed class State
+    {
+        public bool Intro, Skipped;
+        public readonly List<(string, int)> Counts = new();
+        public readonly List<string> Gates = new();
+    }
+
+    private static byte[] EncodeState(TutorialProgress pr)
+    {
+        var s = new State { Intro = pr.IntroCompleted, Skipped = pr.Skipped };
+        if (pr.Counts != null) foreach (var kv in pr.Counts) if (kv.Key != null) s.Counts.Add((kv.Key, kv.Value));
+        if (pr.UnlockedGateIds != null) foreach (var g in pr.UnlockedGateIds) if (g != null) s.Gates.Add(g);
+        s.Counts.Sort((a, b) => string.CompareOrdinal(a.Item1, b.Item1));
+        s.Gates.Sort(string.CompareOrdinal);
+        return EncodeState(s);
+    }
+
+    internal static byte[] EncodeState(State s)
+    {
+        using var ms = new MemoryStream();
+        using var w = new BinaryWriter(ms);
+        w.Write((byte)1); // format
+        w.Write(s.Intro);
+        w.Write(s.Skipped);
+        w.Write((ushort)s.Counts.Count);
+        foreach (var (id, n) in s.Counts) { w.Write(id); w.Write(n); }
+        w.Write((ushort)s.Gates.Count);
+        foreach (var g in s.Gates) w.Write(g);
+        return ms.ToArray();
+    }
+
+    internal static State DecodeState(byte[] p)
+    {
+        var s = new State();
+        using var r = new BinaryReader(new MemoryStream(p));
+        if (r.ReadByte() != 1) return s;
+        s.Intro = r.ReadBoolean();
+        s.Skipped = r.ReadBoolean();
+        int n = r.ReadUInt16();
+        for (int i = 0; i < n; i++)
+        {
+            var id = r.ReadString();
+            int c = r.ReadInt32();
+            if (id.Length > 0 && c >= 0 && c < 1_000_000) s.Counts.Add((id, c));
+        }
+        n = r.ReadUInt16();
+        for (int i = 0; i < n; i++) { var g = r.ReadString(); if (g.Length > 0) s.Gates.Add(g); }
+        return s;
     }
 
     internal static byte[] Encode(Dictionary<(TutorialCondition, string), int> d)
