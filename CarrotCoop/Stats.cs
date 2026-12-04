@@ -15,7 +15,9 @@ namespace CarrotCoop;
 ///
 /// The game keeps its own statistics (WorldService.Statistics: carrots pulled per tool, collected, coins earned...)
 /// but each game only counts what happens in it. So every game watches its own numbers grow while players are
-/// connected and the joiners report theirs to the host. The host keeps everyone's, by player name: for this save (the
+/// connected and the joiners report theirs to the host. The host keeps everyone's, by Steam account (SteamID64, so a
+/// name change doesn't split anyone's numbers; by name only without Steam, and numbers saved by name before 0.17.6 move
+/// to the account the first time that player is seen): for this save (the
 /// host's world: starting a new game clears them; CarrotCoop-stats-save.txt) and all time
 /// (CarrotCoop-stats.txt, both in BepInEx\config), and sends the table to everyone. What joiners pull,
 /// collect and earn is also added to the host's own game statistics, so the game's end screen counts the team.
@@ -36,6 +38,7 @@ internal static class Stats
 
     private sealed class Row
     {
+        public string Key;  // SteamID64, or the name without Steam
         public string Name;
         public double[] Session = new double[Count];
         public double[] AllTime = new double[Count];
@@ -57,8 +60,34 @@ internal static class Stats
     private static readonly Dictionary<string, double[]> Folded = new();      // session numbers already moved into the above
     private static double _savePlay;                                           // the world's play time when last seen
     private const double NewSaveSlack = 120;
-    private static string _saveFile;
+    private static string _saveFile, _configDir;
+
+    // "This save" is per save slot (slot 1 keeps the original file name).
+    private static string SaveFileFor(int slot) =>
+        Path.Combine(_configDir, slot <= 1 ? "CarrotCoop-stats-save.txt" : $"CarrotCoop-stats-save-slot{slot}.txt");
+
+    /// <summary>
+    /// Host: another save slot was picked on the main menu. This save's numbers go with the old slot; the new slot's
+    /// come back; all time keeps everything.
+    /// </summary>
+    internal static void UseSlot(int slot)
+    {
+        if (_configDir == null) return;
+        Save();
+        foreach (var (name, session) in Sessions())
+        {
+            Saved[name] = Combine(Saved.GetValueOrDefault(name), Unfolded(name, session));
+            Folded[name] = (double[])session.Clone();
+        }
+        SaveBase.Clear();
+        _savePlay = 0;
+        _saveFile = SaveFileFor(slot);
+        try { LoadInto(_saveFile, SaveBase); } catch { }
+        _dirty = true;
+    }
     private static readonly Dictionary<string, (uint Epoch, double[] Last, double[] Carried)> Reports = new();
+    private static readonly Dictionary<string, string> Names = new();          // key -> latest display name
+    private static bool _adoptedMine;
     private static readonly double[] Merged = new double[Count];               // joiners' numbers added to our game
     private static string _file;
     private static bool _dirty;
@@ -82,7 +111,8 @@ internal static class Stats
     public static void Register(ReliableChannel ch, string configDir)
     {
         _file = Path.Combine(configDir, "CarrotCoop-stats.txt");
-        _saveFile = Path.Combine(configDir, "CarrotCoop-stats-save.txt");
+        _configDir = configDir;
+        _saveFile = SaveFileFor(SaveSlots.Active);
         Load();
         ch.On(MsgType.StatsReport, OnReport);
         ch.On(MsgType.StatsTable, OnTable);
@@ -129,7 +159,12 @@ internal static class Stats
             double dt = _nextPoll > 0 ? Math.Min(now - (_nextPoll - 1), 5) : 0;
             _nextPoll = now + 1;
             var cur = Read();
-            if (Plugin.Net.Mode == NetMode.Host) CheckNewSave(w);
+            if (Plugin.Net.Mode == NetMode.Host)
+            {
+                CheckNewSave(w);
+                Names[Me] = Connection.LocalName ?? "Host";
+                if (!_adoptedMine && IsId(Me)) { _adoptedMine = true; Adopt(Me, Connection.LocalName); }
+            }
             if (cur != null)
             {
                 if (_prev != null && Together)
@@ -164,6 +199,7 @@ internal static class Stats
         wr.Write(Connection.LocalName ?? "Player");
         wr.Write((byte)Count);
         foreach (var x in Mine) wr.Write(x);
+        wr.Write(Plugin.Net.LocalId);
         var b = ms.ToArray();
         var key = Convert.ToBase64String(b);
         if (key == _lastReport) return;
@@ -181,6 +217,11 @@ internal static class Stats
         var v = new double[Count];
         for (int i = 0; i < n; i++) { double x = r.ReadDouble(); if (i < Count) v[i] = x; }
         if (string.IsNullOrWhiteSpace(name)) return;
+        ulong id = r.BaseStream.Length - r.BaseStream.Position >= 8 ? r.ReadUInt64() : 0;
+        string key = KeyFor(id, name);
+        Names[key] = name;
+        Adopt(key, name);
+        name = key;
 
         double[] before;
         if (!Reports.TryGetValue(name, out var rep)) { rep = (epoch, new double[Count], new double[Count]); before = rep.Last; }
@@ -242,7 +283,27 @@ internal static class Stats
         return v;
     }
 
-    private static string Me => Connection.LocalName ?? "Host";
+    private static string Me => KeyFor(Plugin.Net.LocalId, Connection.LocalName ?? "Host");
+
+    private static string KeyFor(ulong id, string name) =>
+        JoinString.TryParseSteamId(id.ToString(), out _) ? id.ToString() : name;
+
+    private static bool IsId(string key) => JoinString.TryParseSteamId(key, out _);
+
+    private static string NameOf(string key) => Names.TryGetValue(key, out var n) && !string.IsNullOrWhiteSpace(n) ? n : key;
+
+    /// <summary>
+    /// Host: numbers saved under a player's name (before 0.17.6, or without Steam) move to their Steam account the
+    /// first time they're seen with one.
+    /// </summary>
+    private static void Adopt(string key, string name)
+    {
+        if (!IsId(key) || string.IsNullOrWhiteSpace(name) || IsId(name)) return;
+        bool moved = false;
+        foreach (var d in new[] { Saved, SaveBase })
+            if (d.Remove(name, out var old)) { d[key] = Combine(d.GetValueOrDefault(key), old); moved = true; }
+        if (moved) { _dirty = true; Plugin.Logger.LogInfo($"Stats: {name}'s numbers now follow their Steam account."); }
+    }
 
     private static Dictionary<string, double[]> Sessions()
     {
@@ -281,12 +342,12 @@ internal static class Stats
         foreach (var (name, session) in Sessions())
         {
             var delta = Unfolded(name, session);
-            rows.Add(new Row { Name = name, Session = Combine(SaveBase.GetValueOrDefault(name), delta), AllTime = Combine(Saved.GetValueOrDefault(name), delta) });
+            rows.Add(new Row { Key = name, Name = NameOf(name), Session = Combine(SaveBase.GetValueOrDefault(name), delta), AllTime = Combine(Saved.GetValueOrDefault(name), delta) });
         }
         foreach (var (name, v) in SaveBase)
-            if (!rows.Exists(r => r.Name == name)) rows.Add(new Row { Name = name, Session = (double[])v.Clone(), AllTime = (double[])Saved.GetValueOrDefault(name, v).Clone() });
+            if (!rows.Exists(r => r.Key == name)) rows.Add(new Row { Key = name, Name = NameOf(name), Session = (double[])v.Clone(), AllTime = (double[])Saved.GetValueOrDefault(name, v).Clone() });
         foreach (var (name, v) in Saved)
-            if (!rows.Exists(r => r.Name == name)) rows.Add(new Row { Name = name, AllTime = (double[])v.Clone() });
+            if (!rows.Exists(r => r.Key == name)) rows.Add(new Row { Key = name, Name = NameOf(name), AllTime = (double[])v.Clone() });
         _table = rows;
         ReadWorld();
     }
@@ -317,6 +378,7 @@ internal static class Stats
         wr.Write((byte)Math.Min(_table.Count, 32));
         foreach (var row in _table.Take(32))
         {
+            wr.Write(row.Key ?? "");
             wr.Write(row.Name);
             foreach (var x in row.Session) wr.Write(x);
             foreach (var x in row.AllTime) wr.Write(x);
@@ -339,7 +401,7 @@ internal static class Stats
         var table = new List<Row>();
         for (int k = 0; k < rows; k++)
         {
-            var row = new Row { Name = r.ReadString() };
+            var row = new Row { Key = r.ReadString(), Name = r.ReadString() };
             for (int i = 0; i < n; i++) { double x = r.ReadDouble(); if (i < Count) row.Session[i] = x; }
             for (int i = 0; i < n; i++) { double x = r.ReadDouble(); if (i < Count) row.AllTime[i] = x; }
             table.Add(row);
@@ -358,29 +420,43 @@ internal static class Stats
         return v;
     }
 
+    private static string Clean(string s) => (s ?? "").Replace('\t', ' ').Replace('\n', ' ').Replace('\r', ' ');
+
     private static string Join(double[] v) =>
         string.Join("\t", v.Select(x => x.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)));
+
+    private const string KeyHeader = "# key\tname\t";
+
+    /// <summary>Lines are "key, name, numbers" (0.17.6 on, marked by the KeyHeader line) or "name, numbers" (before).</summary>
+    private static void LoadInto(string file, Dictionary<string, double[]> into)
+    {
+        if (!File.Exists(file)) return;
+        bool keyed = false;
+        foreach (var line in File.ReadAllLines(file))
+        {
+            if (line.StartsWith(KeyHeader)) { keyed = true; continue; }
+            if (line.StartsWith("#") || line.Trim().Length == 0) continue;
+            var parts = line.Split('\t');
+            if (parts.Length == 2 && parts[0] == "*play")
+            {
+                double.TryParse(parts[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _savePlay);
+                continue;
+            }
+            if (keyed && parts.Length >= 3)
+            {
+                into[parts[0]] = Values(parts, 2);
+                if (!Names.ContainsKey(parts[0])) Names[parts[0]] = parts[1];
+            }
+            else if (!keyed && parts.Length >= 2) into[parts[0]] = Values(parts, 1);
+        }
+    }
 
     private static void Load()
     {
         try
         {
-            if (File.Exists(_file))
-                foreach (var line in File.ReadAllLines(_file))
-                {
-                    if (line.StartsWith("#") || line.Trim().Length == 0) continue;
-                    var parts = line.Split('\t');
-                    if (parts.Length >= 2) Saved[parts[0]] = Values(parts, 1);
-                }
-            if (File.Exists(_saveFile))
-                foreach (var line in File.ReadAllLines(_saveFile))
-                {
-                    if (line.StartsWith("#") || line.Trim().Length == 0) continue;
-                    var parts = line.Split('\t');
-                    if (parts.Length == 2 && parts[0] == "*play")
-                        double.TryParse(parts[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _savePlay);
-                    else if (parts.Length >= 2) SaveBase[parts[0]] = Values(parts, 1);
-                }
+            LoadInto(_file, Saved);
+            LoadInto(_saveFile, SaveBase);
         }
         catch (Exception e) { Plugin.Logger.LogWarning($"Stats: couldn't read the statistics files: {e.Message}"); }
     }
@@ -393,18 +469,18 @@ internal static class Stats
         try
         {
             BuildTable();
-            var sb = new StringBuilder("# CarrotCoop statistics, all time, by player (written by the host's game)\n");
-            sb.Append("# name\tpulled\tcollected\tcoins\ttargets\tcoin piles\tlongest box throw\tseconds together\t" + string.Join("\t", ToolNames.Select(t => t + " pulled")) + "\n");
+            var sb = new StringBuilder("# CarrotCoop statistics, all time, by player's Steam account (written by the host's game)\n");
+            sb.Append(KeyHeader + "pulled\tcollected\tcoins\ttargets\tcoin piles\tlongest box throw\tseconds together\t" + string.Join("\t", ToolNames.Select(t => t + " pulled")) + "\n");
             foreach (var row in _table)
-                sb.Append(row.Name.Replace('\t', ' ')).Append('\t').Append(Join(row.AllTime)).Append('\n');
+                sb.Append(Clean(row.Key)).Append('\t').Append(Clean(row.Name)).Append('\t').Append(Join(row.AllTime)).Append('\n');
             File.WriteAllText(_file, sb.ToString());
 
             // This save: cleared when a new game starts (*play: the world's play time, to spot that).
-            var save = new StringBuilder("# CarrotCoop statistics for the host's current save, by player\n");
+            var save = new StringBuilder("# CarrotCoop statistics for the host's current save, by player's Steam account\n" + KeyHeader + "numbers as in CarrotCoop-stats.txt\n");
             save.Append("*play\t").Append(_savePlay.ToString("0", System.Globalization.CultureInfo.InvariantCulture)).Append('\n');
             foreach (var row in _table)
                 if (row.Session.Any(x => x > 0))
-                    save.Append(row.Name.Replace('\t', ' ')).Append('\t').Append(Join(row.Session)).Append('\n');
+                    save.Append(Clean(row.Key)).Append('\t').Append(Clean(row.Name)).Append('\t').Append(Join(row.Session)).Append('\n');
             File.WriteAllText(_saveFile, save.ToString());
         }
         catch (Exception e) { Plugin.Logger.LogWarning($"Stats: couldn't save {_file}: {e.Message}"); }
@@ -445,11 +521,11 @@ internal static class Stats
         {
             // Not playing together (yet): our own game's numbers.
             var cur = Read() ?? new double[Count];
-            rows = new List<Row> { new Row { Name = Connection.LocalName ?? "You", Session = cur, AllTime = cur } };
+            rows = new List<Row> { new Row { Key = Me, Name = Connection.LocalName ?? "You", Session = cur, AllTime = cur } };
             if (Plugin.Net.Mode == NetMode.Host) { BuildTable(); if (_table.Count > 1) rows = _table; }
         }
         else rows = _table;
-        var shown = rows.Where(r => !allTime ? r.Session.Any(x => x > 0) || r.Name == Connection.LocalName : true).Take(6).ToList();
+        var shown = rows.Where(r => !allTime ? r.Session.Any(x => x > 0) || r.Key == Me : true).Take(6).ToList();
         if (shown.Count == 0) shown = rows.Take(6).ToList();
 
         Line($"Statistics: {(allTime ? "all time, every save" : "this save")}, playing together   ({ToggleKey}: {(allTime ? "hide" : "all time")})", "9BE37B");

@@ -87,6 +87,12 @@ public class Plugin : BasePlugin
             if (restored != null) Hud.Show(restored, seconds: 12);
         }
         catch (Exception e) { Logger.LogWarning($"Save backup/restore failed: {e.Message}"); }
+        SaveSlots.Enabled = Config.Bind("Saves", "SaveSlots", true,
+            "Several worlds: on the main menu, press SaveSlotsKey to pick which one Continue / New Game plays.").Value;
+        SaveSlots.Count = Config.Bind("Saves", "SlotCount", 5, "How many save slots (2-9).").Value;
+        SaveSlots.SetKey(Config.Bind("Saves", "SaveSlotsKey", "F11", "Opens the save slot list on the main menu.").Value);
+        try { SaveSlots.Startup(UnityEngine.Application.persistentDataPath); }
+        catch (Exception e) { SaveSlots.Enabled = false; Logger.LogWarning($"Save slots disabled: {e.Message}"); }
 
         if (mode == NetMode.Off) { Logger.LogInfo("CarrotCoop is off (set Mode in the config)."); return; }
 
@@ -155,8 +161,9 @@ public class Plugin : BasePlugin
         catch (Exception e) { Logger.LogError($"CarrotCoop can't hook the player update (game changed?): {e.Message}"); return; }
 
         // Joining from the main menu runs from the game's own update (no world, so no player update yet).
-        if (InvitesEnabled && Config.Bind("Network", "MenuJoin", true,
-                "On the main menu, show friends who are hosting and join them with the join key (loads your save first).").Value)
+        MenuJoin.Enabled = InvitesEnabled && Config.Bind("Network", "MenuJoin", true,
+                "On the main menu, show friends who are hosting and join them with the join key (loads your save first).").Value;
+        if (MenuJoin.Enabled || SaveSlots.Enabled) // save slots are picked on the main menu too
         {
             try { harmony.PatchAll(typeof(MenuJoinPatch)); }
             catch (Exception e) { Logger.LogWarning($"Joining from the main menu is off (couldn't hook the game): {e.Message}"); }
@@ -191,6 +198,7 @@ public class Plugin : BasePlugin
                 {
                     harmony.PatchAll(typeof(HarvestPatches));
                     Reliable.On(MsgType.Harvest, HarvestSync.OnHarvestMessage);
+                    Reliable.On(MsgType.HarvestLost, HarvestSync.OnLostMessage);
                     Reliable.On(MsgType.HarvestSnapshot, HarvestSync.OnSnapshotMessage);
                     Reliable.On(MsgType.Hello, HarvestSync.OnHello);
                     HarvestEnabled = true;
@@ -329,6 +337,8 @@ public class Plugin : BasePlugin
         var playersKey = Config.Bind("Network", "PlayersKey", "F9", "Opens the player list.").Value;
         var playerModel = Config.Bind("Network", "PlayerModel", "Farmer",
             "Your body as the other players see it: Farmer, Rabbit, Snowman or Carrot. Can also be changed in the player list (F9).");
+        FirstPersonLegs.Enabled = Config.Bind("Network", "FirstPersonLegs", true,
+            "Show your own body's legs when you look down (your player model, as the others see it).").Value;
         var playerColor = Config.Bind("Network", "PlayerColor", "Auto",
             "Your colour as the other players see it: Auto (picked from your name, the same every time), or Orange, Blue, " +
             "Purple, Yellow, Pink, Green, White or Red. Can also be changed in the player list (F9).");
@@ -368,7 +378,7 @@ public class Plugin : BasePlugin
                        $"economy sync {(EconomyEnabled ? "on" : "off")}, unlock sync {(UnlocksEnabled ? "on" : "off")}");
     }
 
-    internal const string Version = "0.17.5";
+    internal const string Version = "0.17.6";
 
     /// <summary>The game's code and Unity's (the interop assemblies), as opposed to .NET, BepInEx and Harmony.</summary>
     internal static bool IsGameAssembly(System.Reflection.Assembly a)
@@ -436,6 +446,7 @@ internal static class PlayerUpdatePatch
             int frame = Time.frameCount;
             if (frame == _lastFrame) return;
             _lastFrame = frame;
+            Perf.Begin();
 
             // Set our own save aside before anything from a host is applied.
             if (Plugin.ProtectJoinerSave && Plugin.Net.Mode == NetMode.Join && !_saveProtected)
@@ -447,6 +458,7 @@ internal static class PlayerUpdatePatch
 
             try { Plugin.Net.Tick(); }
             catch (Exception e) { if (_netErrors++ < 3) Plugin.Logger.LogError($"Network error: {e}"); }
+            Perf.Mark("Net");
 
             double now = Peer.Now;
             if (now >= _nextSend)
@@ -466,145 +478,177 @@ internal static class PlayerUpdatePatch
 
             while (Plugin.Net.Incoming.TryDequeue(out var s)) Ghosts.Add(s);
             Ghosts.Update();
+            Perf.Mark("Ghosts");
+            FirstPersonLegs.Tick(__instance);
+            Perf.Mark("FirstPersonLegs");
 
             try { Connection.Tick(); }
             catch (Exception e) { Plugin.Logger.LogError($"Connection monitor error: {e}"); }
+            Perf.Mark("Connection");
 
             // Reliable messages are dispatched to the harvest/economy handlers from here.
             try { Plugin.Reliable.Tick(); }
             catch (Exception e) { Plugin.Logger.LogError($"Reliable channel error: {e}"); }
+            Perf.Mark("Reliable");
 
             if (Plugin.HarvestEnabled && !_harvestFailed)
             {
                 try { HarvestSync.Tick(); }
                 catch (Exception e) { _harvestFailed = true; Plugin.Logger.LogError($"Harvest sync stopped: {e}"); Hud.Show("CarrotCoop: carrot sync stopped after an error (see log).", warn: true, seconds: 15); }
+                Perf.Mark("HarvestSync");
             }
 
             try { Achievements.Tick(); } catch { }
+            Perf.Mark("Achievements");
 
             try { JoinSpot.Tick(__instance); }
             catch (Exception e) { JoinSpot.Enabled = false; Plugin.Logger.LogError($"Join spot stopped: {e}"); }
+            Perf.Mark("JoinSpot");
 
             try { HostLeave.Tick(); }
             catch (Exception e) { HostLeave.Enabled = false; Plugin.Logger.LogError($"Host-left check stopped: {e}"); }
+            Perf.Mark("HostLeave");
 
             if (Plugin.ReplantEnabled)
             {
                 try { Replant.Tick(); }
                 catch (Exception e) { Plugin.ReplantEnabled = false; Plugin.Logger.LogError($"Replant lever sharing stopped: {e}"); }
+                Perf.Mark("Replant");
             }
 
             if (Plugin.PullsEnabled)
             {
                 try { Pulls.Tick(__instance); }
                 catch (Exception e) { Plugin.PullsEnabled = false; Pulls.Stop(); Plugin.Logger.LogError($"Pull progress sharing stopped: {e}"); }
+                Perf.Mark("Pulls");
             }
 
             if (Plugin.LooseEnabled)
             {
                 try { LooseCarrots.Tick(); }
                 catch (Exception e) { Plugin.LooseEnabled = false; LooseCarrots.Stop(); Plugin.Logger.LogError($"Loose carrot sharing stopped: {e}"); }
+                Perf.Mark("LooseCarrots");
             }
 
             if (Plugin.EconomyEnabled && !_economyFailed)
             {
                 try { Economy.Tick(__instance); }
                 catch (Exception e) { _economyFailed = true; Plugin.Logger.LogError($"Economy sync stopped: {e}"); Hud.Show("CarrotCoop: wallet/upgrade sync stopped after an error (see log).", warn: true, seconds: 15); }
+                Perf.Mark("Economy");
                 try { GuestInventory.Tick(); } catch (Exception e) { Plugin.Logger.LogWarning($"Guest inventory: {e.Message}"); GuestInventory.Enabled = false; }
+                Perf.Mark("GuestInventory");
             }
 
             if (Plugin.UnlocksEnabled && !_unlocksFailed)
             {
                 try { Unlocks.Tick(__instance); }
                 catch (Exception e) { _unlocksFailed = true; Plugin.Logger.LogError($"Unlock sync stopped: {e}"); Hud.Show("CarrotCoop: unlock sync stopped after an error (see log).", warn: true, seconds: 15); }
+                Perf.Mark("Unlocks");
             }
             if (Plugin.WorldExtrasEnabled) WorldExtras.Tick();
+            Perf.Mark("WorldExtras");
 
             // Before the robots, so one just picked up isn't pulled back.
             if (Plugin.RobotCarryEnabled && !_robotCarryFailed)
             {
                 try { RobotCarry.Tick(__instance); }
                 catch (Exception e) { _robotCarryFailed = true; Plugin.RobotCarryEnabled = false; Plugin.Logger.LogError($"Robot carrying stopped: {e}"); }
+                Perf.Mark("RobotCarry");
             }
 
             if (Plugin.MapEnabled && !_mapFailed)
             {
                 try { MapMarkers.Tick(__instance); }
                 catch (Exception e) { _mapFailed = true; Plugin.MapEnabled = false; Plugin.Logger.LogError($"Map markers stopped: {e}"); }
+                Perf.Mark("MapMarkers");
             }
 
             if (Plugin.SocialEnabled && !_socialFailed)
             {
                 try { Social.Tick(); }
                 catch (Exception e) { _socialFailed = true; Plugin.Logger.LogError($"Quick chat and player list stopped: {e}"); }
+                Perf.Mark("Social");
             }
 
             if (Plugin.RobotsEnabled && !_robotsFailed)
             {
                 try { Robots.Tick(); }
                 catch (Exception e) { _robotsFailed = true; Plugin.Logger.LogError($"Robot sync stopped: {e}"); Hud.Show("CarrotCoop: robot sync stopped after an error (see log).", warn: true, seconds: 15); }
+                Perf.Mark("Robots");
             }
 
             if (Plugin.NoPauseEnabled && !_noPauseFailed)
             {
                 try { NoPause.Tick(__instance); }
                 catch (Exception e) { _noPauseFailed = true; Plugin.Logger.LogError($"Keeping the world running while paused stopped: {e}"); }
+                Perf.Mark("NoPause");
             }
 
             if (Plugin.FieldsEnabled && !_fieldsFailed)
             {
                 try { Fields.Tick(__instance); }
                 catch (Exception e) { _fieldsFailed = true; Fields.Stop(); Plugin.Logger.LogError($"Field progress sync stopped: {e}"); Hud.Show("CarrotCoop: field progress sync stopped after an error (see log).", warn: true, seconds: 15); }
+                Perf.Mark("Fields");
             }
 
             if (Plugin.WorldPartsEnabled && !_worldPartsFailed)
             {
                 try { WorldParts.Tick(__instance); }
                 catch (Exception e) { _worldPartsFailed = true; WorldParts.Stop(); Plugin.Logger.LogError($"World part sync stopped: {e}"); Hud.Show("CarrotCoop: world part sync stopped after an error (see log).", warn: true, seconds: 15); }
+                Perf.Mark("WorldParts");
             }
 
             if (Plugin.TutorialEnabled && !_tutorialFailed)
             {
                 try { Tutorial.Tick(); }
                 catch (Exception e) { _tutorialFailed = true; Tutorial.Stop(); Plugin.Logger.LogError($"Tutorial sharing stopped: {e}"); }
+                Perf.Mark("Tutorial");
             }
 
             if (Plugin.CreaturesEnabled && !_creaturesFailed)
             {
                 try { Creatures.Tick(__instance); }
                 catch (Exception e) { _creaturesFailed = true; Creatures.Stop(); Plugin.Logger.LogError($"Creature sync stopped: {e}"); Hud.Show("CarrotCoop: creature sync stopped after an error (see log).", warn: true, seconds: 15); }
+                Perf.Mark("Creatures");
             }
 
             if (Plugin.BoxesEnabled && !_boxesFailed)
             {
                 try { Boxes.Tick(__instance); }
                 catch (Exception e) { _boxesFailed = true; Boxes.Stop(); Plugin.Logger.LogError($"Carrot box sync stopped: {e}"); Hud.Show("CarrotCoop: carrot box sync stopped after an error (see log).", warn: true, seconds: 15); }
+                Perf.Mark("Boxes");
             }
 
             if (Plugin.InvitesEnabled && !_invitesFailed)
             {
                 try { Invites.Tick(); }
                 catch (Exception e) { _invitesFailed = true; Hud.SetPrompt(null); Plugin.Logger.LogError($"Join prompt stopped: {e}"); }
+                Perf.Mark("Invites");
             }
 
             Hud.Tick();
+            Perf.Mark("Hud");
             if (Plugin.PingsEnabled && !_pingsFailed)
             {
                 try { Pings.Tick(); }
                 catch (Exception e) { _pingsFailed = true; Plugin.Logger.LogError($"Ping markers stopped: {e}"); }
+                Perf.Mark("Pings");
             }
 
             if (Hud.Enabled && Stats.Enabled)
             {
                 try { Stats.Tick(); }
                 catch (Exception e) { Stats.Enabled = false; Plugin.Logger.LogError($"Statistics stopped: {e}"); }
+                Perf.Mark("Stats");
             }
 
             if (Hud.Enabled && !_statusFailed)
             {
                 try { StatusPanel.Tick(); }
                 catch (Exception e) { _statusFailed = true; Plugin.Logger.LogError($"Status panel stopped: {e}"); }
+                Perf.Mark("StatusPanel");
             }
+            Perf.End();
         }
         catch (Exception e)
         {

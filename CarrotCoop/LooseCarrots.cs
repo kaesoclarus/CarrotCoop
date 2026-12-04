@@ -40,6 +40,7 @@ internal static partial class LooseCarrots
         public Vector3 Pos;
         public Vector2Int Chunk;
         public int Missing;
+        public bool FromHere; // first laid down by this game (not placed from another player's)
     }
 
     /// <summary>One carrot manager's share (the game has several; IDs are per manager).</summary>
@@ -54,6 +55,7 @@ internal static partial class LooseCarrots
         public readonly HashSet<int> Streamed = new();    // in flight here, being shown to the others
         public readonly HashSet<int> ForceLanded = new(); // streamed and now resting: say where, even if it's close
         public readonly List<int> Hide = new();           // others are moving these: take our resting copy away
+        public readonly Dictionary<int, double> Withdraw = new(); // picked here after another player had it: goes back
         public double NextPoll, NextFlight;
     }
 
@@ -219,6 +221,7 @@ internal static partial class LooseCarrots
             }
             else if (s.Moving.Count > 0) WatchMoving(key, s);
             if (s.Hide.Count > 0) HideMoved(m, s);
+            if (s.Withdraw.Count > 0) ApplyWithdraw(m, s);
             if (Peer.Now >= s.NextFlight)
             {
                 s.NextFlight = Peer.Now + FlightEvery;
@@ -289,7 +292,7 @@ internal static partial class LooseCarrots
             int id = c.PersistentId;
             if (id < 0) continue;
             Present.Add(id);
-            if (c.IsCollected) continue;
+            if (c.IsCollected || s.Withdraw.ContainsKey(id)) continue;
             if (s.Shared.ContainsKey(id)) s.Moving[id] = c;
             if (!c.Settled) continue;
             if (s.Shared.TryGetValue(id, out var e))
@@ -298,7 +301,9 @@ internal static partial class LooseCarrots
             }
             else if (host || s.DugHere.Remove(id))
             {
-                Out.Add(Remember(m, s, RecOf(c)).Rec);
+                var mine = Remember(m, s, RecOf(c));
+                mine.FromHere = true;
+                Out.Add(mine.Rec);
             }
         }
 
@@ -390,9 +395,12 @@ internal static partial class LooseCarrots
             if (c != null && c.PersistentId >= 0) here[c.PersistentId] = c;
         }
 
-        int placed = 0, moved = 0;
+        int placed = 0, moved = 0, stale = 0;
+        Ledger.TryGetValue(s.Key, out var taken);
         foreach (var r in s.Incoming)
         {
+            // Already taken (here or by someone else) since that was sent: it would come back as a second carrot.
+            if (taken != null && taken.Contains(r.Id)) { stale++; continue; }
             var pos = PosOf(r);
             Vector3? lies = null;
             if (here.TryGetValue(r.Id, out var c)) lies = c.Position;
@@ -416,10 +424,12 @@ internal static partial class LooseCarrots
             Place(m, r);
             EndProxy(s.Key, r.Id);
             var e = Remember(m, s, r);
+            e.FromHere = false;
             here.Remove(r.Id);
             e.Missing = 0;
         }
         _placed += placed;
+        if (stale > 0) Log($"Loose carrots: ignored {stale} already taken.");
         if (placed + moved > 0) Log($"Loose carrots: laid down {placed} from another player" + (moved > 0 ? $", moved {moved}." : "."));
         s.Incoming.Clear();
     }
@@ -457,8 +467,9 @@ internal static partial class LooseCarrots
     /// <summary>The replant lever planted this carrot again: any loose copy of it goes, and it's no longer "taken".</summary>
     internal static void Replanted(CarrotManagerBurst m, int key, int id)
     {
-        if (ByKey.TryGetValue(key, out var s)) { s.Shared.Remove(id); s.Moving.Remove(id); s.Streamed.Remove(id); }
+        if (ByKey.TryGetValue(key, out var s)) { s.Shared.Remove(id); s.Moving.Remove(id); s.Streamed.Remove(id); s.Withdraw.Remove(id); }
         if (Ledger.TryGetValue(key, out var taken)) taken.Remove(id);
+        Claims.Release(key, id);
         EndProxy(key, id);
         RemoveFromWorld(m, id, null);
     }
@@ -469,6 +480,37 @@ internal static partial class LooseCarrots
         int n = 0;
         foreach (var s in ByKey.Values) n += s.Shared.Count;
         return n;
+    }
+
+    /// <summary>
+    /// We picked a planted carrot another player already had (the host decided): in a moment, once it has reached our
+    /// inventory or the ground, it goes back. Meanwhile it isn't shared.
+    /// </summary>
+    internal static void NotOurs(int key, int id)
+    {
+        var s = Get(key);
+        s.DugHere.Remove(id);
+        s.Withdraw[id] = Peer.Now + WithdrawAfter;
+    }
+
+    private const double WithdrawAfter = 1.0;
+
+    private static void ApplyWithdraw(CarrotManagerBurst m, Share s)
+    {
+        List<int> due = null;
+        foreach (var (id, at) in s.Withdraw) if (Peer.Now >= at) (due ??= new List<int>()).Add(id);
+        if (due == null) return;
+        foreach (var id in due)
+        {
+            s.Withdraw.Remove(id);
+            if (s.Shared.TryGetValue(id, out var e) && !e.FromHere) continue; // the other player's copy replaced ours
+            s.Shared.Remove(id);
+            s.Moving.Remove(id);
+            s.ForceLanded.Remove(id);
+            bool lying = RemoveFromWorld(m, id, e?.Pos);
+            if (!lying) _refund++; // it went into the inventory: one carrot back out
+            Log($"Loose carrots: gave back carrot {id} another player picked first ({(lying ? "from the ground" : "from the inventory")}).");
+        }
     }
 
     private static bool RemoveFromWorld(CarrotManagerBurst m, int id, Vector3? near)
@@ -508,7 +550,8 @@ internal static partial class LooseCarrots
         if (IsHost)
         {
             var from = Channel.From;
-            recs.RemoveAll(r => Claims.IsTaken(key, r.Id)); // already taken: too late to lay down
+            // Already taken: too late to lay down. Or picked by that player after someone else had it: not real.
+            recs.RemoveAll(r => Claims.IsTaken(key, r.Id) || (from != null && HarvestSync.LostPick(key, r.Id, from.RemoteSession)));
             if (recs.Count == 0) return;
             foreach (var packet in LooseWire.EncodeLanded(key, recs)) Channel.Broadcast(MsgType.LooseLanded, packet, except: from);
         }

@@ -179,6 +179,68 @@ internal static unsafe class HarvestSync
     internal static void Unpicked(int key, IEnumerable<int> ids)
     {
         if (Ledger.TryGetValue(key, out var set)) set.ExceptWith(ids);
+        foreach (var id in ids)
+        {
+            if (PickedBy.Remove((key, id), out var by)) LostPicks.RemoveWhere(l => l.Key == key && l.Id == id);
+        }
+    }
+
+    // ---- Who picked it first (host) ---------------------------------------------------------------------
+    // Two players can finish the same planted carrot within a moment of each other (pulling it together, or two
+    // rakes or grenades over the same patch): each game gives it to its own player before hearing about the other's.
+    // With more players, and joiners hearing of each other's picks only through the host, that window grows. So the
+    // host keeps who picked each carrot first; a later picker is told, and gives theirs back (the loose carrot it left
+    // on the ground, or one carrot out of their inventory).
+
+    private static readonly Dictionary<(int Key, int Id), uint> PickedBy = new();
+    private static readonly HashSet<(int Key, int Id, uint Session)> LostPicks = new();
+    private static readonly List<(int Key, int Id, double At)> GiveBack = new(); // loose sync off: from the inventory
+    private const double GiveBackAfter = 1.0; // the carrot has reached the inventory or the ground by then
+    private static int _lostPicks;
+
+    /// <returns>true if this player keeps it (the first to pick it, or the same player again).</returns>
+    private static bool ClaimPick(int key, int id, uint session)
+    {
+        if (PickedBy.TryGetValue((key, id), out var s))
+        {
+            if (s == session) return true;
+            LostPicks.Add((key, id, session));
+            _lostPicks++;
+            return false;
+        }
+        PickedBy[(key, id)] = session;
+        return true;
+    }
+
+    /// <summary>Host: this player picked that carrot after someone else, so what it left on their ground isn't real.</summary>
+    internal static bool LostPick(int key, int id, uint session) => LostPicks.Contains((key, id, session));
+
+    /// <summary>We picked a carrot someone else already had: give it back.</summary>
+    private static void Lose(int key, int id)
+    {
+        Log($"Harvest: carrot {id} was picked by another player first; giving ours back.");
+        if (Plugin.LooseEnabled) LooseCarrots.NotOurs(key, id);
+        else GiveBack.Add((key, id, Peer.Now + GiveBackAfter));
+    }
+
+    /// <summary>Joiner: the host says another player picked this one first.</summary>
+    internal static void OnLostMessage(byte[] p)
+    {
+        if (Plugin.Net.Mode != NetMode.Join || p == null || p.Length < 8) return;
+        Lose(BitConverter.ToInt32(p, 0), BitConverter.ToInt32(p, 4));
+    }
+
+    private static void TickGiveBack()
+    {
+        if (!Together) { PickedBy.Clear(); LostPicks.Clear(); GiveBack.Clear(); return; }
+        if (GiveBack.Count == 0) return;
+        var inv = Economy.LocalInventory;
+        for (int i = GiveBack.Count - 1; i >= 0; i--)
+        {
+            if (Peer.Now < GiveBack[i].At || inv == null) continue;
+            GiveBack.RemoveAt(i);
+            try { inv.RemoveCarrots(1, out Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<int> _); } catch { }
+        }
     }
 
     private static void Register(CarrotManagerBurst m)
@@ -303,6 +365,13 @@ internal static unsafe class HarvestSync
 
     private static void SendHarvest(CarrotManagerBurst manager, int id, Vector2Int coord, Vector3 pos)
     {
+        if (Together && Plugin.Net.Mode == NetMode.Host && !ClaimPick(KeyOf(manager), id, Plugin.Net.LocalSession))
+        {
+            // A joiner's pick got here first: everyone else already has it gone; ours goes back.
+            Note(KeyOf(manager), id);
+            Lose(KeyOf(manager), id);
+            return;
+        }
         var msg = new HarvestMsg
         {
             ManagerKey = KeyOf(manager),
@@ -318,13 +387,27 @@ internal static unsafe class HarvestSync
     /// <summary>Reliable-channel handler for incoming harvests.</summary>
     internal static void OnHarvestMessage(byte[] payload)
     {
-        if (HarvestMsg.TryDecode(payload, out var h)) Waiting.Add(h);
+        if (!HarvestMsg.TryDecode(payload, out var h)) return;
+        var from = Plugin.Reliable.From;
+        if (Plugin.Net.Mode == NetMode.Host && from != null && Together && !ClaimPick(h.ManagerKey, h.PersistentId, from.RemoteSession))
+        {
+            // Someone picked it first: it's already gone everywhere. Don't pass this on; the sender gives theirs back.
+            Plugin.Reliable.Veto = true;
+            var lost = new byte[8];
+            BitConverter.TryWriteBytes(lost.AsSpan(0), h.ManagerKey);
+            BitConverter.TryWriteBytes(lost.AsSpan(4), h.PersistentId);
+            Plugin.Reliable.SendTo(from, MsgType.HarvestLost, lost);
+            Log($"Harvest: carrot {h.PersistentId} picked by two players at once; the later one gives theirs back.");
+            return;
+        }
+        Waiting.Add(h);
     }
 
     // ---- Every frame (main thread) ----------------------------------------------------------
 
     internal static void Tick()
     {
+        TickGiveBack();
         ServePending();
         Summary();
         TickBulk();

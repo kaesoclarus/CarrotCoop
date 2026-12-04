@@ -136,6 +136,10 @@ Settings are in `<game folder>\BepInEx\config\local.carrotcoop.cfg` (created the
 | Network | ChatKey | F6 | Opens quick chat |
 | Network | PlayersKey | F9 | Opens the player list |
 | Network | PlayerModel | Farmer | Your body as others see it: `Farmer`, `Rabbit`, `Snowman`, `Carrot`. Also changed in the player list (F9) |
+| Network | FirstPersonLegs | true | Look down to see your own body's legs (your player model) |
+| Saves | SaveSlots | true | Several worlds: on the main menu, F11 lists the slots and 1-9 picks one; Continue / New Game then plays that slot |
+| Saves | SlotCount | 5 | How many save slots (2-9) |
+| Saves | SaveSlotsKey | F11 | Opens the save slot list on the main menu |
 | Network | PlayerColor | Auto | Your colour as others see it: `Auto` (picked from your name, the same every time) or `Orange`, `Blue`, `Purple`, `Yellow`, `Pink`, `Green`, `White`, `Red`. Also changed in the player list (F9) |
 | Network | MenuJoin | true | Show friends who are hosting on the main menu, and join them from there |
 | Network | MapMarkers | true | Show teammates, pings and waypoints on the map |

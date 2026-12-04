@@ -26,8 +26,11 @@ internal static class MenuJoin
     /// <summary>True while a world is running (the player update ticked in the last couple of frames).</summary>
     private static bool InWorld => Time.frameCount - PlayerUpdatePatch.LastFrame <= 2;
 
+    internal static bool Enabled = true;
+
     internal static void Tick()
     {
+        if (!Enabled) return;
         if (_failed || InWorld) { _starting = false; return; }
         if (Plugin.Net is not SteamPeer steam || !steam.Auto) return;
         try
@@ -95,5 +98,9 @@ internal static class MenuJoin
 internal static class MenuJoinPatch
 {
     [HarmonyPostfix, HarmonyPatch(typeof(Game), "Update")]
-    private static void AfterGameUpdate() => MenuJoin.Tick();
+    private static void AfterGameUpdate()
+    {
+        SaveSlots.MenuTick();
+        MenuJoin.Tick();
+    }
 }

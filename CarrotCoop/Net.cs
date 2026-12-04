@@ -371,6 +371,8 @@ internal abstract class Peer : IDisposable
     public virtual string NameOf(Link link) => null;
     /// <summary>Our own display name, if the transport knows it.</summary>
     public virtual string LocalName => null;
+    /// <summary>Our own account id (SteamID64), if the transport knows it; 0 otherwise.</summary>
+    public virtual ulong LocalId => 0;
 
     protected abstract void SendTo(object key, byte[] data);
     public abstract void Dispose();

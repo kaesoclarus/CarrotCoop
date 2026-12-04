@@ -49,7 +49,7 @@ internal static partial class LooseCarrots
             var c = dyn[i];
             if (c == null) continue;
             int id = c.PersistentId;
-            if (id < 0 || c.IsCollected) continue;
+            if (id < 0 || c.IsCollected || s.Withdraw.ContainsKey(id)) continue;
             if (c.Settled)
             {
                 if (s.Streamed.Remove(id)) s.ForceLanded.Add(id); // came to rest: the next poll says exactly where

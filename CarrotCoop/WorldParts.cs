@@ -183,10 +183,18 @@ internal static class WorldParts
             All.Clear(); Waiting.Clear(); Bonuses.Clear();
             _ready = _tutorialDone = false;
             _nextScan = _nextSync = 0;
+            _scanned = false;
         }
         double now = Peer.Now;
         if (_stopped || !(IsHost || IsJoiner) || Game.World == null || Economy.LocalInventory == null || now < Economy.ReadyAt) return;
-        if (now >= _nextScan) { _nextScan = now + ScanInterval; Scan(); }
+        if (now >= _nextScan)
+        {
+            // The first time every kind; then one kind at a time, spread over the interval (no hitch).
+            bool first = !_scanned;
+            _nextScan = now + (first ? ScanInterval : ScanInterval / Math.Max(1, Kinds.Count));
+            Scan(first);
+            _scanned = true;
+        }
         if (IsHost && !_ready) { _ready = true; _tutorialDone = TutorialDone(); ReadBonuses(false); }
         if (IsJoiner && !_ready && now >= _nextSync) { _nextSync = now + SyncRetry; Channel.Send(MsgType.WorldPartSync, Nothing); }
         if (!_ready || now < _nextPoll) return;
@@ -213,9 +221,16 @@ internal static class WorldParts
                 if (Apply(key, Waiting[key], false)) Waiting.Remove(key);
     }
 
-    private static void Scan()
+    private static bool _scanned;
+    private static int _scanKind;
+
+    private static void Scan(bool all)
     {
-        foreach (var k in Kinds.Values)
+        var tracked = new HashSet<(byte, IntPtr)>();
+        foreach (var (key, l) in All) if (Alive(l.C)) tracked.Add((key.Item1, l.C.Pointer));
+        var list = new List<Kind>(Kinds.Values);
+        if (!all && list.Count > 0) { _scanKind = (_scanKind + 1) % list.Count; list = new List<Kind> { list[_scanKind] }; }
+        foreach (var k in list)
         {
             Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppArrayBase<Object> found;
             try { found = Resources.FindObjectsOfTypeAll(k.Type); }
@@ -223,7 +238,7 @@ internal static class WorldParts
             foreach (var o in found)
             {
                 var c = o.TryCast<Component>();
-                if (c == null || !c.gameObject.scene.IsValid()) continue;
+                if (c == null || tracked.Contains((k.Code, c.Pointer)) || !c.gameObject.scene.IsValid()) continue;
                 var key = (k.Code, Unlocks.IdOf(c));
                 if (All.TryGetValue(key, out var old) && Alive(old.C) && old.C.Pointer == c.Pointer) continue;
                 try { All[key] = new Local { K = k, C = c, Last = k.Token(c) }; }

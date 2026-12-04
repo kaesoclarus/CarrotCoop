@@ -198,5 +198,8 @@ internal sealed class LooseClaims
 
     public bool IsTaken(int key, int id) => _by.ContainsKey((key, id));
 
+    /// <summary>Planted again (the replant lever): it can be dug and taken afresh.</summary>
+    public void Release(int key, int id) => _by.Remove((key, id));
+
     public void Clear() => _by.Clear();
 }

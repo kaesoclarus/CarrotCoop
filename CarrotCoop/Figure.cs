@@ -37,6 +37,7 @@ internal sealed class Figure
     private float _handY = 0.62f;   // how far down the arm the hand is
     private float _spread = 6f;     // arms held out this far from the sides
     private float _pitchScale = 1f; // how much the head follows the look up and down
+    private Transform[] _pupils;    // eyes painted on the body (the carrot): these look up and down instead of the head
     private bool _hops, _waddles;
     private float _legLen;          // hip to sole (0 = no legs: crouching squashes instead)
     private float _crouch, _sprint, _air;
@@ -62,6 +63,17 @@ internal sealed class Figure
             case Model.Snowman: BuildSnowman(); break;
             case Model.Carrot: BuildCarrot(); break;
             default: BuildFarmer(); break;
+        }
+    }
+
+    /// <summary>Draw only the legs (and what's on them): our own body under the first-person camera.</summary>
+    public void LegsOnly()
+    {
+        foreach (var r in _body.GetComponentsInChildren<Renderer>(true))
+        {
+            var t = r.transform;
+            if (t.IsChildOf(_legL) || t.IsChildOf(_legR)) continue;
+            r.enabled = false;
         }
     }
 
@@ -193,7 +205,9 @@ internal sealed class Figure
         var glove = new Color(0.97f, 0.97f, 0.97f);
         _handY = 0.52f;
         _spread = 15f;
-        _pitchScale = 0.3f; // the head is the top of the carrot: it only tips a little
+        // The face is on the body itself, so it can't tip with the look (it sank into the carrot or stood off it):
+        // the eyes look up and down instead.
+        _pitchScale = 0f;
 
         Shape(PrimitiveType.Capsule, _body, new Vector3(0, 1.1f, 0), new Vector3(0.62f, 0.55f, 0.62f), orange);
         Shape(PrimitiveType.Capsule, _body, new Vector3(0, 0.62f, 0), new Vector3(0.42f, 0.25f, 0.42f), orange);
@@ -211,12 +225,20 @@ internal sealed class Figure
         Shape(PrimitiveType.Sphere, _armR, new Vector3(0, -0.52f, 0), Vector3.one * 0.13f, glove);
 
         Head = Pivot(_body, new Vector3(0, 1.34f, 0));
-        foreach (float side in new[] { -1f, 1f })
+        const float r = 0.31f; // the body's radius here: the face sits on its surface
+        _pupils = new Transform[2];
+        for (int e = 0; e < 2; e++)
         {
-            Shape(PrimitiveType.Sphere, Head, new Vector3(side * 0.1f, 0.08f, 0.27f), Vector3.one * 0.11f, Color.white);
-            Shape(PrimitiveType.Sphere, Head, new Vector3(side * 0.1f, 0.08f, 0.32f), Vector3.one * 0.05f, Color.black);
+            float x = e == 0 ? -0.1f : 0.1f, z = Mathf.Sqrt(r * r - x * x);
+            Shape(PrimitiveType.Sphere, Head, new Vector3(x, 0.08f, z - 0.02f), Vector3.one * 0.11f, Color.white);
+            _pupils[e] = Pivot(Head, new Vector3(x, 0.08f, z - 0.02f));
+            Shape(PrimitiveType.Sphere, _pupils[e], new Vector3(0, 0, 0.04f), Vector3.one * 0.05f, Color.black);
         }
-        Shape(PrimitiveType.Cube, Head, new Vector3(0, -0.07f, 0.29f), new Vector3(0.12f, 0.025f, 0.03f), Coal);     // smile
+        for (int i = -3; i <= 3; i++) // smile: dots along a curve, each on the surface
+        {
+            float x = i * 0.026f, z = Mathf.Sqrt(r * r - x * x);
+            Shape(PrimitiveType.Sphere, Head, new Vector3(x, -0.08f + x * x * 4f, z), new Vector3(0.034f, 0.026f, 0.03f), Coal);
+        }
         for (int i = 0; i < 5; i++)
         {
             var stem = Pivot(Head, new Vector3(0, 0.29f, 0));
@@ -409,7 +431,14 @@ internal sealed class Figure
         _body.localPosition = new Vector3(0, bob - drop, 0);
         _body.localRotation = Quaternion.Euler(lean + forward, turn, roll);
         _body.localScale = new Vector3(1f + (1f - squash) * 0.5f, squash, 1f + (1f - squash) * 0.5f);
-        Head.localRotation = Quaternion.Euler(Mathf.Clamp(pitch * _pitchScale, -60, 60) + nod, 0, 0);
+        if (_pupils != null)
+        {
+            // Pupils roll around the eyeball to look up and down (and nod).
+            var look = Quaternion.Euler(Mathf.Clamp(pitch, -60, 60) * 0.6f + nod * 1.5f, 0, 0);
+            foreach (var p in _pupils) p.localRotation = look;
+            Head.localRotation = Quaternion.identity;
+        }
+        else Head.localRotation = Quaternion.Euler(Mathf.Clamp(pitch * _pitchScale, -60, 60) + nod, 0, 0);
         if (tool != _toolType || (_tool == null && tool != ToolType.Hands && Peer.Now >= _toolRetry)) SetTool(tool);
     }
 

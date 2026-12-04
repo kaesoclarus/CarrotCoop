@@ -46,6 +46,7 @@ internal sealed unsafe class SteamPeer : Peer
     public bool IsFull => Mode == NetMode.Host && Links.Count >= MaxPlayers - 1;
 
     public override string NameOf(Link link) => link.Key is ulong id ? FriendName(id) : null;
+    public override ulong LocalId => _me;
     public override string LocalName => _friends != IntPtr.Zero ? Utf8(SteamAPI_ISteamFriends_GetPersonaName(_friends)) : null;
 
     private readonly string _hostSpec;

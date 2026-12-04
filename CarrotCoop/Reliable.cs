@@ -63,6 +63,7 @@ internal enum MsgType : byte
     StatsTable = 53,    // host -> everyone: everyone's statistics
     KeyTaken = 54,      // someone picked up the loose key lying here (relayed)
     SafeCode = 55,      // host -> everyone: the world's safe code and the sell points showing its clues
+    HarvestLost = 56,   // host -> joiner: another player picked that planted carrot first; give yours back
 }
 
 /// <summary>Wire format for reliable messages and their acknowledgements.</summary>

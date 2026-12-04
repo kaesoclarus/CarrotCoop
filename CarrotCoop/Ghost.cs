@@ -369,13 +369,23 @@ internal sealed class Ghost
         return _baseMaterial;
     }
 
+    // One material per colour, shared by every part of every body (they used to get one each, never freed).
+    private static readonly Dictionary<Color, Material> ByColor = new();
+
     internal static void Tint(GameObject go, Color c)
     {
         try
         {
             var r = go.GetComponent<Renderer>();
             var baseMat = BaseMaterial();
-            var mat = baseMat != null ? new Material(baseMat) : r.material;
+            Material mat;
+            if (baseMat == null) mat = r.material;
+            else if (!ByColor.TryGetValue(c, out mat) || mat == null || mat.WasCollected || !mat)
+            {
+                mat = new Material(baseMat);
+                Object.DontDestroyOnLoad(mat);
+                ByColor[c] = mat;
+            }
             if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", c);
             if (mat.HasProperty("_Color")) mat.SetColor("_Color", c);
             r.sharedMaterial = mat;

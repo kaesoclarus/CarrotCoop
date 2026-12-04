@@ -216,10 +216,21 @@ internal static class Unlocks
         return sb.ToString();
     }
 
-    private static void Scan()
+    private static int _scanKind;
+
+    /// <summary>
+    /// Look for objects of every kind (the first time), or of the next kind in turn: each kind's search goes through
+    /// everything loaded, so after the first they're spread out instead of all landing on one frame (a hitch).
+    /// </summary>
+    private static void Scan(bool every = true)
     {
         int found = 0;
-        foreach (var k in Kinds)
+        // Already tracked and still there: no need to work out its id again (the costly part).
+        var tracked = new HashSet<(byte, IntPtr)>();
+        foreach (var (key, c) in Objects) if (c != null && !c.WasCollected) tracked.Add((key.Item1, c.Pointer));
+        IEnumerable<Kind> kinds = Kinds;
+        if (!every && Kinds.Count > 0) { _scanKind = (_scanKind + 1) % Kinds.Count; kinds = new[] { Kinds[_scanKind] }; }
+        foreach (var k in kinds)
         {
             Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppArrayBase<Object> all;
             try { all = Resources.FindObjectsOfTypeAll(k.Type); }
@@ -228,7 +239,7 @@ internal static class Unlocks
             foreach (var o in all)
             {
                 var c = o.TryCast<Component>();
-                if (c == null || !c.gameObject.scene.IsValid()) continue; // skip prefabs/assets
+                if (c == null || (k.Slots == null && tracked.Contains((k.Code, c.Pointer))) || !c.gameObject.scene.IsValid()) continue; // skip prefabs/assets
                 string id = IdOf(c);
                 int slots = k.Slots == null ? 1 : Math.Clamp(SafeInt(() => k.Slots(c)), 0, 64);
                 for (int slot = k.Slots == null ? -1 : 0; slot < (k.Slots == null ? 0 : slots); slot++)
@@ -310,8 +321,8 @@ internal static class Unlocks
 
         if (now >= _nextScan)
         {
-            _nextScan = now + ScanInterval;
-            Scan();
+            _nextScan = now + (_baselined ? ScanInterval / Math.Max(1, Kinds.Count) : ScanInterval);
+            Scan(every: !_baselined);
             if (!_baselined)
             {
                 _baselined = true;
