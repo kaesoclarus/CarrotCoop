@@ -35,7 +35,7 @@ their own copy of the game.
 | Achievements | A Steam achievement anyone gets while playing together goes to everyone (each through their own game and Steam account); rake hits count for everyone's progress. A late joiner gets the ones earned so far that session |
 | Updates | When the game starts, the updater (BepInEx\patchers\CarrotCoop) checks GitHub for a newer CarrotCoop and installs it before the mod loads; a message says so in game. Offline it just starts as it is |
 | Replant lever | Anyone can pull it; the host's game works out which carrots are missing (counting what every player carries, so nobody's carrots are planted twice) and the same carrots grow back for everyone |
-| Statistics | **F10**: carrots pulled and collected, coins, targets, coin piles, longest box throw, time together and favourite tool, per player and for the team, this session or all time (press again). The host keeps everyone's all-time numbers (BepInEx\config\CarrotCoop-stats.txt), and the game's own end screen counts the whole team |
+| Statistics | **F10**: carrots pulled and collected, coins, targets, coin piles, longest box throw, time together and favourite tool, per player and for the team, this save or all time (press again). Starting a new game clears this save's numbers; all time keeps going. The host keeps everyone's numbers (BepInEx\config\CarrotCoop-stats-save.txt and CarrotCoop-stats.txt), and the game's own end screen counts the whole team |
 | Host leaving | When the host quits (or is gone for 45 seconds), everyone else goes back to the main menu |
 | Loose carrots | Dug-up carrots fly in everyone's game as they're dug or hit, and lie on the ground in every game once they land; whoever collects one (player, robot or drone) takes it for everyone. If two players grab the same carrot at once, the later one gives it back |
 
@@ -133,9 +133,10 @@ Settings are in `<game folder>\BepInEx\config\local.carrotcoop.cfg` (created the
 | Network | ChatKey | F6 | Opens quick chat |
 | Network | PlayersKey | F9 | Opens the player list |
 | Network | PlayerModel | Farmer | Your body as others see it: `Farmer`, `Rabbit`, `Snowman`, `Carrot`. Also changed in the player list (F9) |
+| Network | PlayerColor | Auto | Your colour as others see it: `Auto` (picked from your name, the same every time) or `Orange`, `Blue`, `Purple`, `Yellow`, `Pink`, `Green`, `White`, `Red`. Also changed in the player list (F9) |
 | Network | MenuJoin | true | Show friends who are hosting on the main menu, and join them from there |
 | Network | MapMarkers | true | Show teammates, pings and waypoints on the map |
-| Network | StatsKey | F10 | Shows statistics: this session, then all time, then hides them |
+| Network | StatsKey | F10 | Shows statistics: this save, then all time, then hides them |
 | Network | StartAtHost | true | When you join someone, start right beside them instead of where your own save left you |
 | Network | LeaveWhenHostLeaves | true | When the host quits, or isn't heard from for HostSilentSeconds, go back to the main menu |
 | Network | HostSilentSeconds | 45 | How long without the host before giving up on them (10 or more) |

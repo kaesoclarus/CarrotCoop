@@ -320,9 +320,12 @@ public class Plugin : BasePlugin
         var playersKey = Config.Bind("Network", "PlayersKey", "F9", "Opens the player list.").Value;
         var playerModel = Config.Bind("Network", "PlayerModel", "Farmer",
             "Your body as the other players see it: Farmer, Rabbit, Snowman or Carrot. Can also be changed in the player list (F9).");
+        var playerColor = Config.Bind("Network", "PlayerColor", "Auto",
+            "Your colour as the other players see it: Auto (picked from your name, the same every time), or Orange, Blue, " +
+            "Purple, Yellow, Pink, Green, White or Red. Can also be changed in the player list (F9).");
         if (compat.Ok(Compat.SocialFeature) && Hud.Enabled)
         {
-            try { Social.SetKeys(chatKey, playersKey); Social.SetModelSetting(playerModel); Social.Register(Net, Reliable); SocialEnabled = true; }
+            try { Social.SetKeys(chatKey, playersKey); Social.SetModelSetting(playerModel); Social.SetColorSetting(playerColor); Social.Register(Net, Reliable); SocialEnabled = true; }
             catch (Exception e) { Logger.LogWarning($"Quick chat and player list disabled: {e.Message}"); }
         }
         if (Config.Bind("Network", "NoPause", true,
@@ -356,7 +359,7 @@ public class Plugin : BasePlugin
                        $"economy sync {(EconomyEnabled ? "on" : "off")}, unlock sync {(UnlocksEnabled ? "on" : "off")}");
     }
 
-    internal const string Version = "0.17.0";
+    internal const string Version = "0.17.1";
 
     /// <summary>The game's code and Unity's (the interop assemblies), as opposed to .NET, BepInEx and Harmony.</summary>
     internal static bool IsGameAssembly(System.Reflection.Assembly a)

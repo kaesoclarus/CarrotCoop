@@ -30,7 +30,7 @@ settings to edit.
   pet, wake, carry or fly one, and one beacon steers them for the whole team.
 - **Replant lever:** anyone can pull it; the same carrots grow back for everyone, and nobody's carried carrots are
   counted as lost.
-- **Statistics:** F10 shows what each player and the team did, this session and all time.
+- **Statistics:** F10 shows what each player and the team did, in this save (a new game clears them) and all time.
 - **Host leaving:** when the host quits, everyone else goes back to the main menu.
 - **Joining late:** a joiner starts beside the host and gets the host's whole progress; nothing from the joiner's own
   save carries into the host's world. Your own save is set aside and put back next launch,

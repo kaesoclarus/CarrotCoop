@@ -10,8 +10,16 @@ internal static class Ghosts
     private const double ForgetAfter = 60;                       // no updates this long: remove the ghost
 
     private static readonly Dictionary<uint, Ghost> All = new();
-    private static int _nextColor;
-    private static readonly Color[] Palette =
+    internal static readonly string[] ColorNames = { "Orange", "Blue", "Purple", "Yellow", "Pink", "Green", "White", "Red" };
+    internal const byte AutoColor = 255;
+    internal static int AutoIndex(string name)
+    {
+        uint h = 2166136261;
+        foreach (char c in name ?? "") { h ^= c; h *= 16777619; }
+        return (int)(h % (uint)Palette.Length);
+    }
+
+    internal static readonly Color[] Palette =
     {
         new(1f, 0.55f, 0.1f),   // orange
         new(0.15f, 0.7f, 1f),   // blue
@@ -40,7 +48,7 @@ internal static class Ghosts
         if (s.Session == Plugin.Reliable.Session && !echo) return;
         if (!All.TryGetValue(s.Session, out var g))
         {
-            g = new Ghost(s.Session, Palette[_nextColor++ % Palette.Length], echo ? EchoOffset : Vector3.zero);
+            g = new Ghost(s.Session, echo ? EchoOffset : Vector3.zero);
             All[s.Session] = g;
         }
         g.Add(s);
@@ -100,16 +108,29 @@ internal sealed class Ghost
     private string _said;
     private double _saidUntil;
     private readonly uint _session;
-    private readonly Color _color;
+    private Color _color;
     public Color Color => _color;
     private readonly Vector3 _offset;           // echo mode stands the ghost beside you
 
-    public Ghost(uint session, Color color, Vector3 offset)
+    public Ghost(uint session, Vector3 offset)
     {
         _session = session;
-        _color = color;
         _offset = offset;
+        _color = ColorNow;
     }
+
+    /// <summary>
+    /// The colour a player picked (Network/PlayerColor, or the player list), else one picked from their name, so
+    /// they keep the same colour when they reconnect and look the same on everyone's screen.
+    /// </summary>
+    internal static Color ColorFor(uint session)
+    {
+        byte pick = Plugin.SocialEnabled ? Social.ColorOf(session) : Ghosts.AutoColor;
+        if (pick < Ghosts.Palette.Length) return Ghosts.Palette[pick];
+        return Ghosts.Palette[Ghosts.AutoIndex(Connection.NameOf(session))];
+    }
+
+    private Color ColorNow => ColorFor(_session);
 
     public double IdleFor => Peer.Now - _lastRecv;
 
@@ -199,8 +220,10 @@ internal sealed class Ghost
         float moved = flat.magnitude / Mathf.Max(Time.deltaTime, 1e-4f);
         _speed = Mathf.Lerp(_speed, moved > 40f ? 0f : moved, 1f - Mathf.Exp(-12f * Time.deltaTime));
         var model = ModelNow;
-        if (_figure.Model != model)
+        var color = ColorNow;
+        if (_figure.Model != model || color != _color)
         {
+            _color = color;
             _figure.Destroy();
             _figure = new Figure(_root.transform, _color, model);
         }

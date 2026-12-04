@@ -11,12 +11,13 @@ using Key = UnityEngine.InputSystem.Key;
 namespace CarrotCoop;
 
 /// <summary>
-/// Statistics while playing together, per player and for the team (F10: this session, all time, off).
+/// Statistics while playing together, per player and for the team (F10: this save, all time, off).
 ///
 /// The game keeps its own statistics (WorldService.Statistics: carrots pulled per tool, collected, coins earned...)
 /// but each game only counts what happens in it. So every game watches its own numbers grow while players are
-/// connected and the joiners report theirs to the host. The host keeps everyone's: this session, and all time (saved
-/// in BepInEx\config\CarrotCoop-stats.txt, by player name), and sends the table to everyone. What joiners pull,
+/// connected and the joiners report theirs to the host. The host keeps everyone's, by player name: for this save (the
+/// host's world: starting a new game clears them; CarrotCoop-stats-save.txt) and all time
+/// (CarrotCoop-stats.txt, both in BepInEx\config), and sends the table to everyone. What joiners pull,
 /// collect and earn is also added to the host's own game statistics, so the game's end screen counts the team.
 /// </summary>
 internal static class Stats
@@ -49,7 +50,14 @@ internal static class Stats
     private static string _lastReport;
 
     // Host: everyone's.
-    private static readonly Dictionary<string, double[]> Saved = new();       // all time, as loaded at start
+    private static readonly Dictionary<string, double[]> Saved = new();       // all time, before this session's share
+    // This save (the host's world), before this session's share. The game keeps one world save, so a new game is
+    // spotted by the world's own play time going back down.
+    private static readonly Dictionary<string, double[]> SaveBase = new();
+    private static readonly Dictionary<string, double[]> Folded = new();      // session numbers already moved into the above
+    private static double _savePlay;                                           // the world's play time when last seen
+    private const double NewSaveSlack = 120;
+    private static string _saveFile;
     private static readonly Dictionary<string, (uint Epoch, double[] Last, double[] Carried)> Reports = new();
     private static readonly double[] Merged = new double[Count];               // joiners' numbers added to our game
     private static string _file;
@@ -58,7 +66,7 @@ internal static class Stats
     // Shown (host: built here; joiner: from the host).
     private static List<Row> _table = new();
     private static double[] _worldStats = new double[WCount];
-    private static int _view; // 0 off, 1 session, 2 all time
+    private static int _view; // 0 off, 1 this save, 2 all time
     private static double _nextDraw;
     private static string _lastTableMsg;
 
@@ -74,6 +82,7 @@ internal static class Stats
     public static void Register(ReliableChannel ch, string configDir)
     {
         _file = Path.Combine(configDir, "CarrotCoop-stats.txt");
+        _saveFile = Path.Combine(configDir, "CarrotCoop-stats-save.txt");
         Load();
         ch.On(MsgType.StatsReport, OnReport);
         ch.On(MsgType.StatsTable, OnTable);
@@ -120,6 +129,7 @@ internal static class Stats
             double dt = _nextPoll > 0 ? Math.Min(now - (_nextPoll - 1), 5) : 0;
             _nextPoll = now + 1;
             var cur = Read();
+            if (Plugin.Net.Mode == NetMode.Host) CheckNewSave(w);
             if (cur != null)
             {
                 if (_prev != null && Together)
@@ -222,17 +232,59 @@ internal static class Stats
     private static double[] SessionOf(string name) =>
         Reports.TryGetValue(name, out var r) ? Combine(r.Carried, r.Last) : new double[Count];
 
+    /// <summary>This session's numbers for a player that haven't been moved into a save's totals yet.</summary>
+    private static double[] Unfolded(string name, double[] session)
+    {
+        if (!Folded.TryGetValue(name, out var f)) return session;
+        var v = new double[Count];
+        for (int i = 0; i < Count; i++)
+            v[i] = i == LongestThrow ? (session[i] > f[i] ? session[i] : 0) : Math.Max(0, session[i] - f[i]);
+        return v;
+    }
+
+    private static string Me => Connection.LocalName ?? "Host";
+
+    private static Dictionary<string, double[]> Sessions()
+    {
+        var d = new Dictionary<string, double[]> { [Me] = (double[])Mine.Clone() };
+        foreach (var name in Reports.Keys) if (name != Me) d[name] = SessionOf(name);
+        return d;
+    }
+
+    /// <summary>
+    /// Host: a new game was started (the world's play time went back down). What was done so far stays in the
+    /// all-time numbers; this save's start from zero.
+    /// </summary>
+    private static void CheckNewSave(WorldService w)
+    {
+        double play;
+        try { play = w.Statistics?.TotalPlaySeconds ?? 0; } catch { return; }
+        if (play <= 0) return;
+        if (_savePlay > 0 && play + NewSaveSlack < _savePlay)
+        {
+            foreach (var (name, session) in Sessions())
+            {
+                Saved[name] = Combine(Saved.GetValueOrDefault(name), Unfolded(name, session));
+                Folded[name] = (double[])session.Clone();
+            }
+            SaveBase.Clear();
+            _dirty = true;
+            Plugin.Logger.LogInfo("Stats: new save, this save's statistics start from zero (all time kept).");
+        }
+        if (Math.Abs(play - _savePlay) > 30) _dirty = true;
+        _savePlay = play;
+    }
+
     private static void BuildTable()
     {
         var rows = new List<Row>();
-        string me = Connection.LocalName ?? "Host";
-        rows.Add(new Row { Name = me, Session = (double[])Mine.Clone(), AllTime = Combine(Saved.GetValueOrDefault(me), Mine) });
-        foreach (var name in Reports.Keys)
+        foreach (var (name, session) in Sessions())
         {
-            if (name == me) continue;
-            var s = SessionOf(name);
-            rows.Add(new Row { Name = name, Session = s, AllTime = Combine(Saved.GetValueOrDefault(name), s) });
+            var delta = Unfolded(name, session);
+            rows.Add(new Row { Name = name, Session = Combine(SaveBase.GetValueOrDefault(name), delta), AllTime = Combine(Saved.GetValueOrDefault(name), delta) });
         }
+        foreach (var (name, v) in SaveBase)
+            if (!rows.Exists(r => r.Name == name)) rows.Add(new Row { Name = name, Session = (double[])v.Clone(), AllTime = (double[])Saved.GetValueOrDefault(name, v).Clone() });
         foreach (var (name, v) in Saved)
             if (!rows.Exists(r => r.Name == name)) rows.Add(new Row { Name = name, AllTime = (double[])v.Clone() });
         _table = rows;
@@ -298,23 +350,39 @@ internal static class Stats
 
     // ---- Saving (host) -------------------------------------------------------------------------------
 
+    private static double[] Values(string[] parts, int from)
+    {
+        var v = new double[Count];
+        for (int i = from; i < parts.Length && i - from < Count; i++)
+            double.TryParse(parts[i], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v[i - from]);
+        return v;
+    }
+
+    private static string Join(double[] v) =>
+        string.Join("\t", v.Select(x => x.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)));
+
     private static void Load()
     {
         try
         {
-            if (!File.Exists(_file)) return;
-            foreach (var line in File.ReadAllLines(_file))
-            {
-                if (line.StartsWith("#") || line.Trim().Length == 0) continue;
-                var parts = line.Split('\t');
-                if (parts.Length < 2) continue;
-                var v = new double[Count];
-                for (int i = 1; i < parts.Length && i - 1 < Count; i++)
-                    double.TryParse(parts[i], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v[i - 1]);
-                Saved[parts[0]] = v;
-            }
+            if (File.Exists(_file))
+                foreach (var line in File.ReadAllLines(_file))
+                {
+                    if (line.StartsWith("#") || line.Trim().Length == 0) continue;
+                    var parts = line.Split('\t');
+                    if (parts.Length >= 2) Saved[parts[0]] = Values(parts, 1);
+                }
+            if (File.Exists(_saveFile))
+                foreach (var line in File.ReadAllLines(_saveFile))
+                {
+                    if (line.StartsWith("#") || line.Trim().Length == 0) continue;
+                    var parts = line.Split('\t');
+                    if (parts.Length == 2 && parts[0] == "*play")
+                        double.TryParse(parts[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _savePlay);
+                    else if (parts.Length >= 2) SaveBase[parts[0]] = Values(parts, 1);
+                }
         }
-        catch (Exception e) { Plugin.Logger.LogWarning($"Stats: couldn't read {_file}: {e.Message}"); }
+        catch (Exception e) { Plugin.Logger.LogWarning($"Stats: couldn't read the statistics files: {e.Message}"); }
     }
 
     /// <summary>Host: everyone's all-time numbers (as loaded, plus this session).</summary>
@@ -328,9 +396,16 @@ internal static class Stats
             var sb = new StringBuilder("# CarrotCoop statistics, all time, by player (written by the host's game)\n");
             sb.Append("# name\tpulled\tcollected\tcoins\ttargets\tcoin piles\tlongest box throw\tseconds together\t" + string.Join("\t", ToolNames.Select(t => t + " pulled")) + "\n");
             foreach (var row in _table)
-                sb.Append(row.Name.Replace('\t', ' ')).Append('\t')
-                  .Append(string.Join("\t", row.AllTime.Select(x => x.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)))).Append('\n');
+                sb.Append(row.Name.Replace('\t', ' ')).Append('\t').Append(Join(row.AllTime)).Append('\n');
             File.WriteAllText(_file, sb.ToString());
+
+            // This save: cleared when a new game starts (*play: the world's play time, to spot that).
+            var save = new StringBuilder("# CarrotCoop statistics for the host's current save, by player\n");
+            save.Append("*play\t").Append(_savePlay.ToString("0", System.Globalization.CultureInfo.InvariantCulture)).Append('\n');
+            foreach (var row in _table)
+                if (row.Session.Any(x => x > 0))
+                    save.Append(row.Name.Replace('\t', ' ')).Append('\t').Append(Join(row.Session)).Append('\n');
+            File.WriteAllText(_saveFile, save.ToString());
         }
         catch (Exception e) { Plugin.Logger.LogWarning($"Stats: couldn't save {_file}: {e.Message}"); }
     }
@@ -377,7 +452,7 @@ internal static class Stats
         var shown = rows.Where(r => !allTime ? r.Session.Any(x => x > 0) || r.Name == Connection.LocalName : true).Take(6).ToList();
         if (shown.Count == 0) shown = rows.Take(6).ToList();
 
-        Line($"Statistics: {(allTime ? "all time" : "this session")}, playing together   ({ToggleKey}: {(allTime ? "hide" : "all time")})", "9BE37B");
+        Line($"Statistics: {(allTime ? "all time, every save" : "this save")}, playing together   ({ToggleKey}: {(allTime ? "hide" : "all time")})", "9BE37B");
         const int first = 13, width = 8;
         var head = new StringBuilder();
         for (int c = 0; c < shown.Count; c++) head.Append($"<pos={first + c * width}em>{Esc(Trunc(shown[c].Name, 9))}");

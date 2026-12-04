@@ -34,6 +34,8 @@ start from: their own save is put back automatically next time they start the ga
 
 - [ ] Each sees the other as a little farmer with their Steam name above, walking smoothly, holding the tool they select
       (the right way round and a sensible size).
+- [ ] Disconnect and rejoin a few times: you keep the same colour on the other's screen. F9 > *"Your colour"*: Enter
+      cycles the colours; the other sees yours change within a second.
 - [ ] F9 > *"Your look"*: Enter cycles Farmer, Rabbit, Snowman, Carrot. The other sees the body change within a second,
       tool still in hand. It's remembered next launch.
 - [ ] Use each tool while the other watches: pulling by hand (both arms tug), fork (stabs), rake (sweeps), vacuum
@@ -123,8 +125,9 @@ start from: their own save is put back automatically next time they start the ga
 ## 8c. Statistics
 
 - [ ] Both pull and collect carrots for a minute, then press F10 on both: the same table, a column each and a Team
-      column. F10 again: all time. F10 again: hidden. F8 and F10 don't overlap.
+      column. ("this save".) F10 again: all time. F10 again: hidden. F8 and F10 don't overlap.
 - [ ] Quit and rejoin: all-time numbers kept (host's BepInEx\config\CarrotCoop-stats.txt).
+- [ ] The host starts a new game: F10's "this save" starts from zero; "all time" still has everything.
 
 ## 8b. Replant lever
 

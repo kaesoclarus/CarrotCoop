@@ -37,6 +37,9 @@ internal static class Social
     private static BepInEx.Configuration.ConfigEntry<string> _modelSetting;
     private static Model _myModel;
     private static byte _sentModel = 255;
+    private static readonly Dictionary<uint, byte> Colors = new();
+    private static BepInEx.Configuration.ConfigEntry<string> _colorSetting;
+    private static byte _myColor = Ghosts.AutoColor, _sentColor = 254;
 
     // What we're doing with our tool, sent with every position update so the others see it as it happens.
     private static Tool _toolObj;
@@ -71,6 +74,7 @@ internal static class Social
             uint s = BitConverter.ToUInt32(p, 0);
             Tools[s] = p[4];
             if (p.Length >= 6) Models[s] = p[5];
+            if (p.Length >= 7) Colors[s] = p[6];
         });
         ch.On(MsgType.Chat, OnChat);
         ch.On(MsgType.Version, p =>
@@ -85,17 +89,19 @@ internal static class Social
         net.LinkSessionChanged += (l, first) =>
         {
             Channel.SendTo(l, MsgType.Version, Text(Channel.Session, Plugin.Version));
-            if (_myTool != 255) Channel.SendTo(l, MsgType.PlayerLook, Look(Channel.Session, _myTool, (byte)_myModel));
+            if (_myTool != 255) Channel.SendTo(l, MsgType.PlayerLook, Look(Channel.Session, _myTool, (byte)_myModel, _myColor));
             if (net.Mode == NetMode.Host)
                 foreach (var (s, t) in Tools)
-                    if (s != l.RemoteSession) Channel.SendTo(l, MsgType.PlayerLook, Look(s, t, Models.TryGetValue(s, out var m) ? m : (byte)0));
+                    if (s != l.RemoteSession)
+                        Channel.SendTo(l, MsgType.PlayerLook, Look(s, t, Models.TryGetValue(s, out var m) ? m : (byte)0, Colors.TryGetValue(s, out var c) ? c : Ghosts.AutoColor));
             _versionCheckAt = Peer.Now + 8;
         };
     }
 
-    private static byte[] Look(uint session, byte tool, byte model)
+    private static byte[] Look(uint session, byte tool, byte model, byte color)
     {
-        var b = new byte[6];
+        var b = new byte[7];
+        b[6] = color;
         BitConverter.TryWriteBytes(b, session);
         b[4] = tool;
         b[5] = model;
@@ -114,6 +120,30 @@ internal static class Social
     }
 
     public static Model MyModel => _myModel;
+
+    /// <summary>Our colour as the others see it (Network/PlayerColor: Auto or a colour name).</summary>
+    public static void SetColorSetting(BepInEx.Configuration.ConfigEntry<string> setting)
+    {
+        _colorSetting = setting;
+        var v = setting.Value?.Trim() ?? "";
+        int i = Array.FindIndex(Ghosts.ColorNames, n => n.Equals(v, StringComparison.OrdinalIgnoreCase));
+        if (i < 0 && !v.Equals("Auto", StringComparison.OrdinalIgnoreCase))
+            Plugin.Logger.LogWarning($"PlayerColor '{v}' isn't Auto or one of {string.Join(", ", Ghosts.ColorNames)}; using Auto.");
+        _myColor = i >= 0 ? (byte)i : Ghosts.AutoColor;
+    }
+
+    private static string MyColorName => _myColor < Ghosts.ColorNames.Length ? Ghosts.ColorNames[_myColor]
+        : $"Auto ({Ghosts.ColorNames[Ghosts.AutoIndex(Connection.LocalName)]})";
+
+    private static void NextColor()
+    {
+        _myColor = _myColor == Ghosts.AutoColor ? (byte)0 : _myColor + 1 >= Ghosts.ColorNames.Length ? Ghosts.AutoColor : (byte)(_myColor + 1);
+        if (_colorSetting != null) _colorSetting.Value = _myColor == Ghosts.AutoColor ? "Auto" : Ghosts.ColorNames[_myColor];
+    }
+
+    /// <summary>The colour a player picked (AutoColor: none, or we haven't heard).</summary>
+    public static byte ColorOf(uint session) =>
+        session == Channel.Session ? _myColor : Colors.TryGetValue(session, out var c) ? c : Ghosts.AutoColor;
 
     private static void NextModel()
     {
@@ -170,11 +200,12 @@ internal static class Social
             var tool = Unlocks.CurrentTool();
             _toolObj = tool;
             byte t = tool != null ? (byte)tool.Type : (byte)0;
-            if (t != _myTool || (byte)_myModel != _sentModel)
+            if (t != _myTool || (byte)_myModel != _sentModel || _myColor != _sentColor)
             {
                 _myTool = t;
                 _sentModel = (byte)_myModel;
-                Channel.Send(MsgType.PlayerLook, Look(Channel.Session, t, _sentModel));
+                _sentColor = _myColor;
+                Channel.Send(MsgType.PlayerLook, Look(Channel.Session, t, _sentModel, _sentColor));
             }
         }
         MyAction = ReadAction(now);
@@ -287,6 +318,7 @@ internal static class Social
                 if (s != host) { uint who = s; rows.Add(($"{Connection.NameOf(s)}{Version(s)}", s, () => Point(who))); }
         }
         rows.Add(($"Your look: {_myModel} (Enter to change)", 0, NextModel));
+        rows.Add(($"Your colour: {MyColorName} (Enter to change)", 0, NextColor));
         if (Net.Mode == NetMode.Join && SaveGuard.Joined)
             rows.Add((SaveGuard.KeepCoopWorld ? "Next launch: keep this world as your save (Enter to change)"
                                               : "Next launch: back to your own world (Enter to change)", 0,
