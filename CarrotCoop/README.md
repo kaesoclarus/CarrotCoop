@@ -146,6 +146,7 @@ Settings are in `<game folder>\BepInEx\config\local.carrotcoop.cfg` (created the
 | Network | StatsKey | F10 | Shows statistics: this save, then all time, then hides them |
 | Network | StartAtHost | true | When you join someone, start right beside them instead of where your own save left you |
 | Network | LeaveWhenHostLeaves | true | When the host quits, or isn't heard from for HostSilentSeconds, go back to the main menu |
+| Network | OwnWorldWhenHostLeaves | true | When the host leaves, load your own world right away (a new one if you had none) instead of waiting at the main menu |
 | Network | HostSilentSeconds | 45 | How long without the host before giving up on them (10 or more) |
 | Network | NoPause | true | While someone is connected, your pause menu doesn't stop the world, and alt-tabbing doesn't open it |
 | Network | Transport | Steam | Host/Join: `Steam` or `Udp` (direct IP connection). Auto always uses Steam |

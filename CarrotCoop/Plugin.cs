@@ -163,7 +163,9 @@ public class Plugin : BasePlugin
         // Joining from the main menu runs from the game's own update (no world, so no player update yet).
         MenuJoin.Enabled = InvitesEnabled && Config.Bind("Network", "MenuJoin", true,
                 "On the main menu, show friends who are hosting and join them with the join key (loads your save first).").Value;
-        if (MenuJoin.Enabled || SaveSlots.Enabled) // save slots are picked on the main menu too
+        HostLeave.OwnWorld = Config.Bind("Network", "OwnWorldWhenHostLeaves", true,
+            "When the host leaves, load your own world right away (instead of waiting at the main menu until the next launch).").Value;
+        if (MenuJoin.Enabled || SaveSlots.Enabled || HostLeave.OwnWorld) // these run on the main menu too
         {
             try { harmony.PatchAll(typeof(MenuJoinPatch)); }
             catch (Exception e) { Logger.LogWarning($"Joining from the main menu is off (couldn't hook the game): {e.Message}"); }
@@ -378,7 +380,7 @@ public class Plugin : BasePlugin
                        $"economy sync {(EconomyEnabled ? "on" : "off")}, unlock sync {(UnlocksEnabled ? "on" : "off")}");
     }
 
-    internal const string Version = "0.17.6";
+    internal const string Version = "0.17.7";
 
     /// <summary>The game's code and Unity's (the interop assemblies), as opposed to .NET, BepInEx and Harmony.</summary>
     internal static bool IsGameAssembly(System.Reflection.Assembly a)

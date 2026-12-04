@@ -231,7 +231,7 @@ internal static class Replant
             foreach (var (coord, inChunk) in coords)
             {
                 m._chunks.TryGetValue(coord, out Chunk real);
-                var shell = m.CreateChunkShell(coord);
+                var shell = Shell(m, coord);
                 if (shell == null) continue;
                 try
                 {
@@ -260,6 +260,25 @@ internal static class Replant
         finally { _applying = false; }
         Plugin.Logger.LogInfo($"Replant lever: planted {planted} of {ids.Count} carrot(s) again ({shown} in view).");
         return planted;
+    }
+
+    /// <summary>
+    /// An unregistered chunk for a coordinate, to work out where its planted carrots grow. The game's CreateChunk also
+    /// registers what it makes (since the 2026-12-04 patch; CreateChunkShell before didn't), so it's taken straight
+    /// back out and the real chunk, if loaded, put back.
+    /// </summary>
+    private static Chunk Shell(CarrotManagerBurst m, Vector2Int coord)
+    {
+        m._chunks.TryGetValue(coord, out Chunk real);
+        if (real != null) m._chunks.Remove(coord);
+        Chunk shell = null;
+        try { shell = m.CreateChunk(coord, false); }
+        finally
+        {
+            if (shell != null) { m._chunks.Remove(coord); m._chunkList.Remove(shell); }
+            if (real != null) m._chunks[coord] = real;
+        }
+        return shell;
     }
 }
 

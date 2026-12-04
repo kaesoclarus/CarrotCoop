@@ -107,6 +107,38 @@ internal static class SaveGuard
         Plugin.Logger.LogInfo($"SaveGuard: your own save was copied to {SoloCopy}; it's restored next time the game starts.");
     }
 
+    internal enum Back { Off, Restored, Fresh, KeptCoop }
+
+    /// <summary>
+    /// The host left: put our own world back now instead of at the next launch (call from the main menu, after the
+    /// co-op world has been saved on the way out). Fresh: we had no world of our own, so the co-op copy is set aside
+    /// and the caller starts a new game. KeptCoop: the player chose to keep the co-op world (that happens at the next
+    /// launch as before).
+    /// </summary>
+    public static Back RestoreNow()
+    {
+        if (_ourDir == null || !_protected) return Back.Off;
+        var world = Path.Combine(_gameDir, WorldFile);
+        if (File.Exists(KeepMarker)) return Back.KeptCoop;
+        if (File.Exists(world)) File.Copy(world, Path.Combine(_ourDir, $"last-coop-World-{Stamp()}.bin"), overwrite: true);
+        Prune("last-coop-World-*.bin", 3);
+        Back result;
+        if (File.Exists(Marker) && File.Exists(SoloCopy))
+        {
+            File.Copy(SoloCopy, world, overwrite: true);
+            result = Back.Restored;
+        }
+        else
+        {
+            if (File.Exists(world)) File.Delete(world); // it was only ever the host's world
+            result = Back.Fresh;
+        }
+        if (File.Exists(Marker)) File.Delete(Marker);
+        _protected = false; // joining someone again sets it aside again
+        Plugin.Logger.LogInfo($"SaveGuard: the host left; {(result == Back.Restored ? "your own world is back" : "you had no world of your own: starting a new one")}.");
+        return result;
+    }
+
     private static string Stamp() => DateTime.Now.ToString("yyyyMMdd-HHmmss");
 
     private static void Prune(string pattern, int keep)

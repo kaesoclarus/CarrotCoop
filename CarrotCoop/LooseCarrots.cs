@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using QuadrillionCarrots;
@@ -16,7 +16,7 @@ namespace CarrotCoop;
 /// carrots by that ID (DugUpCarrotSave). So:
 ///   - Each game looks at its loose carrots four times a second. One that has landed and was dug here while connected
 ///     (the host: any of its own) is sent with where it lies. One that ended up somewhere else is sent again.
-///   - The other games lay it down through the game's own restore path (RestoreDugUpCarrots), as if loaded from a save.
+///   - The other games lay it down through the game's own restore path (RestoreLooseCarrot), as if loaded from a save.
 ///   - A shared carrot that's gone from a game (collected, sold, picked up by a robot) is reported as taken. Taking is
 ///     instant everywhere, so the host decides: the first report keeps it, a second player who also grabbed it is
 ///     refunded (one carrot back out of their inventory).
@@ -452,15 +452,15 @@ internal static partial class LooseCarrots
             IsInstanced = true, // resting exactly where it lies in the other game (no physics settling it elsewhere)
         };
         m._savedDugUpCarrots[r.Id] = save;
-        var coord = m.WorldToChunk(pos);
-        if (!m._savedDugUpCarrotsByChunk.TryGetValue(coord, out var list) || list == null)
+        // The game's own load path (since the 2026-12-04 patch): straight into the loose-carrot chunk there.
+        m.RestoreLooseCarrot(save, r.Id);
+        var chunk = m.GetOrCreateLooseCarrotChunk(pos);
+        if (chunk != null)
         {
-            list = new Il2CppSystem.Collections.Generic.List<DugUpCarrotSave>();
-            m._savedDugUpCarrotsByChunk[coord] = list;
+            chunk.RenderCacheDirty = true;
+            chunk.SaveDirty = true;
+            HarvestSync.MarkDirty(m, chunk);
         }
-        list.Add(save);
-        m._restoredDugUpCarrots.Remove(r.Id);
-        if (m._chunks.ContainsKey(coord)) m.RestoreDugUpCarrots(coord); // else: when that chunk loads, as from a save
     }
 
     /// <summary>Take a loose carrot out of this game quietly (another player has it).</summary>

@@ -6,7 +6,9 @@ using UnityEngine;
 namespace CarrotCoop;
 
 /// <summary>
-/// When the host leaves, everyone else goes back to the main menu (their world was the host's).
+/// When the host leaves, everyone else goes back to their own world (theirs was the host's): to the main menu, then
+/// straight into their own save, put back right then (or a new game if they had none). With OwnWorld off, or if that
+/// fails, they stay at the main menu as before and their save comes back at the next launch.
 ///
 /// The host says goodbye as it quits to the menu or closes the game: a small packet, sent a few times straight away
 /// (not queued behind other messages). A joiner that hears it, or hears nothing from the host for a while (the host's
@@ -16,7 +18,13 @@ namespace CarrotCoop;
 internal static class HostLeave
 {
     internal static bool Enabled = true;
+    internal static bool OwnWorld = true;
     internal static double SilentSeconds = 45;
+
+    // Back into our own world: wait for the menu (and the co-op world's save on the way out), then Continue.
+    private const double ResumeSettle = 3, ResumeGiveUp = 60;
+    private static bool _resume;
+    private static double _resumeSince, _resumeReadyAt, _nextLook;
 
     private static bool _kicked, _byeSent;
     private static IntPtr _world;
@@ -67,8 +75,13 @@ internal static class HostLeave
         _kicked = true;
         var net = Plugin.Net;
         Plugin.Logger.LogInfo($"Back to the main menu: {why}");
-        _menuNote = $"{why} You're back at the main menu (your own save comes back next time you start the game).";
+        _menuNote = OwnWorld && Plugin.ProtectJoinerSave
+            ? $"{why} Taking you back to your own world..."
+            : $"{why} You're back at the main menu (your own save comes back next time you start the game).";
         _menuNoteUntil = Time.realtimeSinceStartup + 20;
+        _resume = OwnWorld && Plugin.ProtectJoinerSave;
+        _resumeSince = Peer.Now;
+        _resumeReadyAt = 0;
         net.HostSaidBye = 0;
         if (net is SteamPeer steam) steam.LeaveHost();
         try { Game.State.LoadMenu(false); }
@@ -76,6 +89,44 @@ internal static class HostLeave
         {
             Plugin.Logger.LogError($"Couldn't go back to the main menu: {e}");
             Hud.Show($"{why} Quit to the main menu from the pause menu.", warn: true, seconds: 30);
+        }
+    }
+
+    private static bool InWorld => Time.frameCount - PlayerUpdatePatch.LastFrame <= 2;
+
+    /// <summary>Main menu, every frame (from the game's update): after being sent home, load our own world.</summary>
+    internal static void MenuResume()
+    {
+        if (!_resume || InWorld) return;
+        double now = Peer.Now;
+        if (now - _resumeSince > ResumeGiveUp)
+        {
+            _resume = false;
+            Hud.Show("Couldn't load your own world: press Continue (your own save comes back next time you start the game).", warn: true, seconds: 20);
+            return;
+        }
+        if (now < _nextLook) return;
+        _nextLook = now + 0.5;
+        var menu = UnityEngine.Object.FindObjectOfType<QuadrillionCarrots.UI.MenuScreen>();
+        if (menu == null || !menu.isActiveAndEnabled) { _resumeReadyAt = 0; return; }
+        if (_resumeReadyAt == 0) { _resumeReadyAt = now + ResumeSettle; return; } // let the co-op world finish saving
+        if (now < _resumeReadyAt) return;
+        _resume = false;
+        try
+        {
+            var back = SaveGuard.RestoreNow();
+            if (back == SaveGuard.Back.Off) return;
+            bool fresh = back == SaveGuard.Back.Fresh;
+            Hud.Show(back == SaveGuard.Back.KeptCoop ? "Continuing the co-op world (you chose to keep it as your save)."
+                     : fresh ? "You had no world of your own yet: starting a new one." : "Back to your own world.", seconds: 10);
+            Plugin.Logger.LogInfo($"Host left: loading {(fresh ? "a new game" : "our own world")}.");
+            if (fresh) menu.OnNewGameButton();
+            else menu.OnContinueButton();
+        }
+        catch (Exception e)
+        {
+            Plugin.Logger.LogError($"Couldn't load your own world after the host left: {e}");
+            Hud.Show("Couldn't load your own world: press Continue (your own save comes back next time you start the game).", warn: true, seconds: 20);
         }
     }
 

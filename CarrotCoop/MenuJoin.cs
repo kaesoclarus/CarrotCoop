@@ -101,6 +101,7 @@ internal static class MenuJoinPatch
     private static void AfterGameUpdate()
     {
         SaveSlots.MenuTick();
+        try { HostLeave.MenuResume(); } catch (Exception e) { Plugin.Logger.LogError($"Host left: {e.Message}"); }
         MenuJoin.Tick();
     }
 }
