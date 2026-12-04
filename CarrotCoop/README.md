@@ -26,7 +26,7 @@ their own copy of the game.
 | Tutorial | Progress on tutorial objectives counts for everyone as you go |
 | Physics | Walk into a carrot box to push it, whoever's game runs it. Another player's explosion throws you about if you're close, as alone |
 | Smoothness | Other players are shown just far enough behind to stay smooth on their connection |
-| Waypoint | **Shift + ping** sets one that stays, also on the map; Shift + ping near it takes it away |
+| Waypoint | **Shift + ping** sets one that stays, also on the map. It goes away when you walk up to it, when you Shift + ping near it, or when you leave |
 | Ping marker | Middle-click to mark where you're looking: a small diamond on everyone's screen with your name and the distance, shooter-style |
 | Joining | A joiner starts right beside the host and gets the host's wallet, upgrades, unlocks, harvested carrots, carrot boxes and tutorial progress. Their own save's progress stays out of the host's world: upgrades go back to the host's levels and carrots they carried are set aside (all of it comes back with their save next launch) |
 

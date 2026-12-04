@@ -41,6 +41,8 @@ start from: their own save is put back automatically next time they start the ga
 - [ ] Use each tool while the other watches: pulling by hand (both arms tug), fork (stabs), rake (sweeps), vacuum
       (held up, shaking), a launcher (arm kicks back on each shot). It stops when you let go.
 - [ ] The other player is on the map, in the right place. Shift + middle-click sets a waypoint: on both maps.
+- [ ] The joiner sets a waypoint far away and walks to it: it goes away on both screens and maps. Set another, then
+      the joiner leaves (or reconnects): it's gone from the host's screen and map.
 - [ ] F6: pick a phrase with the arrow keys and Enter. The other sees it, with the gesture.
 - [ ] F9: both players are listed with a ping. (Host: try removing someone at the very end.)
 - [ ] Each middle-clicks somewhere: the other sees a small diamond over that spot with their name and the distance.

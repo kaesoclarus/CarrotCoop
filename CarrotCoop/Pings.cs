@@ -42,7 +42,10 @@ internal static class Pings
     }
 
     private static readonly Dictionary<uint, Marker> Markers = new();
-    private static double _nextAllowed;
+    private static double _nextAllowed, _nextLeaveCheck;
+    private const float ArriveDistance = 6f;   // our own waypoint goes away when we get this close...
+    private const float ArmDistance = 15f;     // ...having been at least this far from it since it was set
+    private static bool _waypointArmed;
 
     public static void Register(ReliableChannel ch) => ch.On(MsgType.Ping, OnPing);
 
@@ -83,6 +86,8 @@ internal static class Pings
     public static void Tick()
     {
         if (Pressed() && Peer.Now >= _nextAllowed) PingHere();
+        CheckArrived();
+        if (Peer.Now >= _nextLeaveCheck) { _nextLeaveCheck = Peer.Now + 1; DropLeavers(); }
 
         List<uint> done = null;
         var cam = Camera.main;
@@ -112,6 +117,12 @@ internal static class Pings
         byte kind = 0;
         if (shift) kind = Markers.TryGetValue(me, out var had) && had.Waypoint && Vector3.Distance(had.World, point) < 8f ? (byte)2 : (byte)1;
         Take(me, point, null, kind);
+        if (kind == 1) _waypointArmed = false;
+        Send(me, point, kind);
+    }
+
+    private static void Send(uint me, Vector3 point, byte kind)
+    {
         if (Plugin.Net.Mode == NetMode.Echo) return;
         var b = new byte[17];
         b[16] = kind;
@@ -120,6 +131,44 @@ internal static class Pings
         BitConverter.TryWriteBytes(b.AsSpan(8), point.y);
         BitConverter.TryWriteBytes(b.AsSpan(12), point.z);
         Plugin.Reliable.Send(MsgType.Ping, b);
+    }
+
+    /// <summary>Our waypoint is taken away (for everyone) when we walk up to it.</summary>
+    private static void CheckArrived()
+    {
+        uint me = Plugin.Reliable.Session;
+        var cam = Camera.main;
+        if (cam == null || !Markers.TryGetValue(me, out var m) || !m.Waypoint) return;
+        var d = m.World - cam.transform.position;
+        d.y = 0;
+        float dist = d.magnitude;
+        if (dist >= ArmDistance) _waypointArmed = true;
+        else if (_waypointArmed && dist < ArriveDistance)
+        {
+            _waypointArmed = false;
+            Take(me, m.World, null, 2);
+            Send(me, m.World, 2);
+        }
+    }
+
+    /// <summary>
+    /// Someone who's gone (left, or reconnected: that's a new session) leaves no waypoint behind.
+    /// </summary>
+    private static void DropLeavers()
+    {
+        if (Plugin.Net.Mode == NetMode.Echo) return;
+        uint me = Plugin.Reliable.Session;
+        var present = new HashSet<uint>(Connection.SessionsPresent);
+        foreach (var s in Ghosts.Sessions) present.Add(s);
+        List<uint> gone = null;
+        foreach (var (session, m) in Markers)
+            if (session != me && m.Waypoint && !present.Contains(session)) (gone ??= new()).Add(session);
+        if (gone == null) return;
+        foreach (var s in gone)
+        {
+            Clear(s);
+            if (Plugin.MapEnabled) MapMarkers.Remove(s);
+        }
     }
 
     private static void OnPing(byte[] p)
