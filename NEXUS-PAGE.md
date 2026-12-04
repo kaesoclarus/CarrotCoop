@@ -5,10 +5,10 @@ The description below says the mod works with the full game. Before uploading, c
 version below if that needed a new build.
 
 **Name:** CarrotCoop - Co-op Multiplayer
-**Version:** 0.17.8
+**Version:** 0.17.9
 **Category:** Gameplay (or Multiplayer, if the game page has one)
 **Summary (short description, ~250 chars):**
-Play Quadrillion Carrots together: up to 4 players over Steam. Invite friends or join from Steam. Shared harvest,
+Play Quadrillion Carrots together: up to 8 players over Steam. Invite friends or join from Steam. Shared harvest,
 team wallet, upgrades, unlocks, carrot boxes, creatures and tutorial. One-click installer, no port forwarding.
 
 **Requirements:** none to install yourself (BepInEx 6 is included and set up by the installer). Every player needs
@@ -26,7 +26,7 @@ tools keep their own licences (see THIRD-PARTY-NOTICES.md).
 ```
 [size=5][b]CarrotCoop - play Quadrillion Carrots together[/b][/size]
 
-Up to [b]4 players[/b] (host can allow up to 8) in the same world, over Steam. No port forwarding, no settings to edit.
+Up to [b]8 players[/b] in the same world, over Steam. No port forwarding, no settings to edit.
 
 [size=4][b]Early version[/b][/size]
 This is version 0.16. It was made on the demo and tested there with simulated players and real two-PC sessions over Steam; works with the full game and the demo (everyone in a game needs the same one). Expect rough edges and please report bugs (with the logs, see below). Unofficial fan project, not affiliated with the game's developers.

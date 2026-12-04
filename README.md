@@ -1,7 +1,7 @@
 # CarrotCoop
 
-An unofficial co-op mod for **Quadrillion Carrots**: play together with up to 4 friends over Steam (up to 8 if the
-host raises the limit). One player hosts; friends join from their Steam friends list. No port forwarding, no
+An unofficial co-op mod for **Quadrillion Carrots**: play together with up to 7 friends (8 players) over
+Steam. One player hosts; friends join from their Steam friends list. No port forwarding, no
 settings to edit.
 
 > **Early version (0.11).** Made on the demo and tested there with simulated players and real two-PC sessions over

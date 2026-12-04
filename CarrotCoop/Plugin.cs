@@ -68,8 +68,20 @@ public class Plugin : BasePlugin
         var allowStrangers = Config.Bind("Network", "AllowStrangers", false,
             "Steam host only: also let players who aren't on your Steam friends list join.").Value;
         SendRate = Config.Bind("Network", "SendRate", 20f, "Position updates sent per second.").Value;
-        var maxPlayers = Math.Clamp(Config.Bind("Network", "MaxPlayers", 4,
-            "Most players in one game, the host included (2-8). Only the host's setting matters.").Value, 2, 8);
+        var maxPlayersEntry = Config.Bind("Network", "MaxPlayers", 8,
+            "Most players in one game, the host included (2-8). Only the host's setting matters.");
+        // 8 is the default since 0.17.9; a config written before then holds the old default (4). Raise that once.
+        try
+        {
+            var raised = System.IO.Path.Combine(BepInEx.Paths.ConfigPath, "CarrotCoop-maxplayers8.txt");
+            if (!System.IO.File.Exists(raised))
+            {
+                if (maxPlayersEntry.Value == 4) maxPlayersEntry.Value = 8;
+                System.IO.File.WriteAllText(raised, "MaxPlayers default raised to 8 (only once; your own setting is kept from now on).");
+            }
+        }
+        catch (Exception e) { Logger.LogWarning($"MaxPlayers: {e.Message}"); }
+        var maxPlayers = Math.Clamp(maxPlayersEntry.Value, 2, 8);
         var playerName = Config.Bind("Network", "PlayerName", "",
             "Your name as the other players see it. Empty = your Steam name.").Value;
         GhostMaterialMode = Config.Bind("Ghost", "Material", "Auto",
@@ -380,7 +392,7 @@ public class Plugin : BasePlugin
                        $"economy sync {(EconomyEnabled ? "on" : "off")}, unlock sync {(UnlocksEnabled ? "on" : "off")}");
     }
 
-    internal const string Version = "0.17.8";
+    internal const string Version = "0.17.9";
 
     /// <summary>The game's code and Unity's (the interop assemblies), as opposed to .NET, BepInEx and Harmony.</summary>
     internal static bool IsGameAssembly(System.Reflection.Assembly a)

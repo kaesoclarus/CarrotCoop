@@ -66,7 +66,7 @@ internal static partial class LooseCarrots
     private static int _refund;
     private static IntPtr _world;
     private static int _logBudget = 60, _errors;
-    private static int _sent, _placed, _taken, _removed, _refunded;
+    private static int _sent, _placed, _taken, _removed, _refunded, _conflicts;
     private static double _nextSummary;
 
     private static ReliableChannel Channel => Plugin.Reliable;
@@ -87,7 +87,8 @@ internal static partial class LooseCarrots
     public static void Stop() => _stopped = true;
 
     public static string StatusLine() =>
-        $"Loose carrots: {_sent} sent, {_placed} laid down from others, {_taken} taken here, {_removed} taken by others, {_refunded} refunded";
+        $"Loose carrots: {_sent} sent, {_placed} laid down from others, {_taken} taken here, {_removed} taken by others, {_refunded} refunded" +
+        (_conflicts > 0 ? $", {_conflicts} taken by two players at once (host decided)" : "");
 
     public static void Register(ReliableChannel ch)
     {
@@ -177,15 +178,9 @@ internal static partial class LooseCarrots
 
         if (_refund > 0)
         {
-            var inv = Economy.LocalInventory;
-            if (inv != null)
-            {
-                int n = _refund;
-                _refund = 0;
-                inv.RemoveCarrots(n, out Il2CppStructArray<int> _);
-                _refunded += n;
-                Log($"Loose carrots: gave back {n} carrot(s) another player took first.");
-            }
+            Refunds.Owe(_refund); // out of the inventory now, or the next carrots picked up
+            _refunded += _refund;
+            _refund = 0;
         }
 
         if (Peer.Now >= _nextSummary)
@@ -292,7 +287,14 @@ internal static partial class LooseCarrots
             int id = c.PersistentId;
             if (id < 0) continue;
             Present.Add(id);
-            if (c.IsCollected || s.Withdraw.ContainsKey(id)) continue;
+            if (c.IsCollected)
+            {
+                // Collected here (its pickup animation is still playing): say so now, not once it's finished, so the
+                // others' copies go sooner and nobody else grabs it meanwhile.
+                if (s.Shared.ContainsKey(id) && !s.Withdraw.ContainsKey(id)) Gone.Add(id);
+                continue;
+            }
+            if (s.Withdraw.ContainsKey(id)) continue;
             if (s.Shared.ContainsKey(id)) s.Moving[id] = c;
             if (!c.Settled) continue;
             if (s.Shared.TryGetValue(id, out var e))
@@ -354,7 +356,7 @@ internal static partial class LooseCarrots
             foreach (var id in gone)
             {
                 if (Claims.Claim(key, id, me)) kept.Add(id);
-                else _refund++; // a joiner's report got here first
+                else { _refund++; _conflicts++; } // a joiner's report got here first
             }
             foreach (var p in LooseWire.EncodeIds(key, kept)) Channel.Send(MsgType.LooseGone, p);
         }
@@ -416,7 +418,14 @@ internal static partial class LooseCarrots
 
             if (lies.HasValue)
             {
-                if ((lies.Value - pos).sqrMagnitude <= MovedSqr) { Remember(m, s, r); EndProxy(s.Key, r.Id); continue; } // already here
+                if ((lies.Value - pos).sqrMagnitude <= MovedSqr)
+                {
+                    // Already here. It's the other player's carrot too now: if ours goes back (we picked it second),
+                    // this copy stays.
+                    Remember(m, s, r).FromHere = false;
+                    EndProxy(s.Key, r.Id);
+                    continue;
+                }
                 RemoveFromWorld(m, r.Id, lies.Value);
                 moved++;
             }
@@ -577,6 +586,7 @@ internal static partial class LooseCarrots
             }
             if (refused > 0)
             {
+                _conflicts += refused;
                 Channel.SendTo(from, MsgType.LooseRefund, BitConverter.GetBytes(refused));
                 Log($"Loose carrots: {refused} taken by two players at once; the later one gives theirs back.");
             }

@@ -295,7 +295,7 @@ internal abstract class Peer : IDisposable
     public NetMode Mode { get; protected set; }
     public string Status { get; protected set; } = "";
     /// <summary>Players in one game, including the host.</summary>
-    public int MaxPlayers { get; set; } = 4;
+    public int MaxPlayers { get; set; } = 8;
     /// <summary>Our own per-launch ID (the reliable channel's session).</summary>
     public uint LocalSession { get; set; }
     public ReliableChannel Reliable { get; set; }

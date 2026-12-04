@@ -1,7 +1,7 @@
 # CarrotCoop
 
 An unofficial co-op mod for **Quadrillion Carrots** (version 0.11; made and tested on the demo, Unity 6000.5; the
-full game is checked on its release day) for **up to 4 players** (configurable up to 8). It's a fan project: not made or supported by the game's developers. Every player needs
+full game is checked on its release day) for **up to 8 players**. It's a fan project: not made or supported by the game's developers. Every player needs
 their own copy of the game.
 
 ## What's shared
@@ -84,7 +84,7 @@ edition of the game (all the demo, or all the full game). One player hosts; up t
    - **In game:** start the game and load into a world. When a friend is hosting, a green line says
      *"Sam is hosting CarrotCoop. Press F7 to join them"*. Press **F7**.
 3. Everyone's screen says who joined, and the joiner's game says when it has synced. More friends join the same
-   way until the game is full (4 players by default).
+   way until the game is full (8 players by default).
 
 Every other player appears as a little farmer in their own colour, with their Steam name above.
 
@@ -131,7 +131,7 @@ Settings are in `<game folder>\BepInEx\config\local.carrotcoop.cfg` (created the
 | Network | JoinKey | F7 | Auto: the key that joins the friend shown in the prompt |
 | Network | StatusKey | F8 | Shows/hides the status panel |
 | Network | PingKey | MiddleMouse | Drops a ping marker: `MiddleMouse`, `MouseBack`, `MouseForward`, or a key like `F6` |
-| Network | MaxPlayers | 4 | Most players in one game, host included (2-8). Only the host's setting counts |
+| Network | MaxPlayers | 8 | Most players in one game, host included (2-8). Only the host's setting counts |
 | Network | PlayerName | | Your name as others see it. Empty = your Steam name |
 | Network | ChatKey | F6 | Opens quick chat |
 | Network | PlayersKey | F9 | Opens the player list |
@@ -183,7 +183,7 @@ has done so far. Messages appear in the top-left corner of the screen. Everythin
 - **Joined but never connected:** check you're Steam friends (or the host has `AllowStrangers = true`). The
   host's log shows `Peer connected over Steam: <name>` when the joiner's packets arrive.
 - **"different CarrotCoop version":** everyone needs the same `CarrotCoop.dll`.
-- **"That game is full":** the host already has `MaxPlayers` players. The host can raise `MaxPlayers` (up to 8).
+- **"That game is full":** the host already has `MaxPlayers` players. 8 is the most; the host may have lowered `MaxPlayers` (F9, left/right arrows).
 - **"The game was updated since the mod was set up":** restart the game; CarrotCoop redoes its setup for the new
   version as the game starts. If the message stays, run `Install.ps1` again (the BepInEx log says why the automatic
   setup failed).

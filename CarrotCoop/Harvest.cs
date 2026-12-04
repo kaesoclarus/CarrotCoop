@@ -216,8 +216,11 @@ internal static unsafe class HarvestSync
     internal static bool LostPick(int key, int id, uint session) => LostPicks.Contains((key, id, session));
 
     /// <summary>We picked a carrot someone else already had: give it back.</summary>
+    private static int _gaveBack;
+
     private static void Lose(int key, int id)
     {
+        _gaveBack++;
         Log($"Harvest: carrot {id} was picked by another player first; giving ours back.");
         if (Plugin.LooseEnabled) LooseCarrots.NotOurs(key, id);
         else GiveBack.Add((key, id, Peer.Now + GiveBackAfter));
@@ -232,14 +235,13 @@ internal static unsafe class HarvestSync
 
     private static void TickGiveBack()
     {
+        Refunds.Tick(Together);
         if (!Together) { PickedBy.Clear(); LostPicks.Clear(); GiveBack.Clear(); return; }
-        if (GiveBack.Count == 0) return;
-        var inv = Economy.LocalInventory;
         for (int i = GiveBack.Count - 1; i >= 0; i--)
         {
-            if (Peer.Now < GiveBack[i].At || inv == null) continue;
+            if (Peer.Now < GiveBack[i].At) continue;
             GiveBack.RemoveAt(i);
-            try { inv.RemoveCarrots(1, out Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<int> _); } catch { }
+            Refunds.Owe(1); // out of the inventory now, or the next carrot picked up
         }
     }
 
@@ -287,7 +289,9 @@ internal static unsafe class HarvestSync
         if (Peer.Now < _nextSummary) return;
         _nextSummary = Peer.Now + 30;
         var s = $"Harvest so far: {_sent} sent; from others {_removed} removed, {_marked} marked collected (not loaded), " +
-                $"{_already} already collected, {_notFound} not found";
+                $"{_already} already collected, {_notFound} not found" +
+                (_lostPicks > 0 ? $"; {_lostPicks} picked by two players at once (host decided)" : "") +
+                (_gaveBack > 0 ? $"; {_gaveBack} of ours given back" : "");
         if (s == _lastSummary) return;
         _lastSummary = s;
         Plugin.Logger.LogInfo(s);
