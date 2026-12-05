@@ -10,7 +10,7 @@ using UnityEngine;
 namespace CarrotCoop;
 
 /// <summary>
-/// Shared team progress: wallet (coins), keys, mandragoras and upgrade levels.
+/// Shared team progress: wallet (coins), keys, mandragoras, carrot souls and upgrade levels.
 ///
 /// The host's game holds the real team wallet. Joiners send their own changes to the host as deltas ("+12 coins",
 /// "-300 coins"); the host applies them and sends every joiner the wallet back (StatSync), together with which of
@@ -24,8 +24,15 @@ namespace CarrotCoop;
 /// </summary>
 internal static class Economy
 {
-    private enum Stat : byte { Coins = 0, Keys = 1, Mandragoras = 2 }
-    private const int StatCount = 3;
+    // Carrot souls (the game's ultimate points) are shared since 0.18.0. On the wire they come after what older
+    // versions read (a delta's fourth number; after the sync's "applied up to"), so mixed versions still work.
+    private enum Stat : byte { Coins = 0, Keys = 1, Mandragoras = 2, Souls = 3 }
+    private const int StatCount = 4;
+    private const int OldStats = 3;
+    private const int SyncSoulsAt = OldStats * 8 + 4;
+
+    /// <summary>Joiner: the host shares carrot souls (it's on 0.18.0 or later).</summary>
+    internal static bool SoulsShared { get; private set; }
 
     private const double BaselineSeconds = 3.0;  // ignore changes right after (re)loading: that's the save loading
     private const double StatSendInterval = 0.25;
@@ -67,7 +74,7 @@ internal static class Economy
     public static string StatusLine()
     {
         if (_inv == null) return "Team wallet: not loaded yet";
-        string coins = $"{Read(Stat.Coins):0.##} coins, {Read(Stat.Keys):0} keys, {Read(Stat.Mandragoras):0} mandragoras";
+        string coins = $"{Read(Stat.Coins):0.##} coins, {Read(Stat.Keys):0} keys, {Read(Stat.Mandragoras):0} mandragoras, {Read(Stat.Souls):0} carrot souls";
         if (IsHost) return $"Team wallet: {coins}" + (Team.Debt[0] > 0 ? $", debt {Team.Debt[0]:0.##}" : "");
         if (IsJoiner) return $"Team wallet: {coins}" + (!_walletSynced ? " (waiting for the host)" : Mine.Sent.Count > 0 ? $" ({Mine.Sent.Count} change(s) on the way)" : "");
         return $"Wallet: {coins}";
@@ -155,6 +162,7 @@ internal static class Economy
         Stat.Coins => _inv.Coins.Value,
         Stat.Keys => _inv.Keys.Value,
         Stat.Mandragoras => _inv.Mandragoras.Value,
+        Stat.Souls => _inv.UltimatePoints.Value,
         _ => 0,
     };
 
@@ -165,6 +173,7 @@ internal static class Economy
             case Stat.Coins: _inv.Coins.Value = (float)v; break;
             case Stat.Keys: _inv.Keys.Value = (int)Math.Round(v); break;
             case Stat.Mandragoras: _inv.Mandragoras.Value = (int)Math.Round(v); break;
+            case Stat.Souls: _inv.UltimatePoints.Value = (int)Math.Round(v); break;
         }
     }
 
@@ -282,7 +291,7 @@ internal static class Economy
 
     private static void OnStatSync(byte[] p)
     {
-        if (!IsJoiner || p.Length < StatCount * 8 + 4) return;
+        if (!IsJoiner || p.Length < OldStats * 8 + 4) return;
         if (_inv == null || Peer.Now < _baselineUntil) { _pendingSync = p; return; }
         PollLocalChanges(); // don't lose a change the game made this frame
         ApplySync(p);
@@ -291,11 +300,16 @@ internal static class Economy
     /// <summary>Joiner: wallet = host's wallet + our changes the host hasn't applied yet.</summary>
     private static void ApplySync(byte[] p)
     {
-        uint appliedUpTo = BitConverter.ToUInt32(p, StatCount * 8);
+        uint appliedUpTo = BitConverter.ToUInt32(p, OldStats * 8);
+        bool souls = p.Length >= SyncSoulsAt + 8;
         var host = new double[StatCount];
-        for (int i = 0; i < StatCount; i++) host[i] = BitConverter.ToDouble(p, i * 8);
+        for (int i = 0; i < OldStats; i++) host[i] = BitConverter.ToDouble(p, i * 8);
+        host[(int)Stat.Souls] = souls ? BitConverter.ToDouble(p, SyncSoulsAt) : Read(Stat.Souls);
         var show = Mine.OnSync(host, appliedUpTo);
-        for (int i = 0; i < StatCount; i++) SetFromNetwork((Stat)i, show[i]);
+        for (int i = 0; i < StatCount; i++)
+            if (i != (int)Stat.Souls || souls) SetFromNetwork((Stat)i, show[i]); // an older host: souls stay each player's own
+        if (souls && !SoulsShared) Plugin.Logger.LogInfo("Economy: carrot souls are shared with the team.");
+        SoulsShared = souls;
         if (!_walletSynced)
         {
             _walletSynced = true;
@@ -318,16 +332,17 @@ internal static class Economy
 
     private static byte[] EncodeSync(Link l)
     {
-        var b = new byte[StatCount * 8 + 4];
-        for (int i = 0; i < StatCount; i++) BitConverter.TryWriteBytes(b.AsSpan(i * 8), Read((Stat)i));
+        var b = new byte[SyncSoulsAt + 8];
+        for (int i = 0; i < OldStats; i++) BitConverter.TryWriteBytes(b.AsSpan(i * 8), Read((Stat)i));
         // Which of this joiner's messages are included (it subtracts those from its own pending changes).
-        BitConverter.TryWriteBytes(b.AsSpan(StatCount * 8), l.LastDelivered);
+        BitConverter.TryWriteBytes(b.AsSpan(OldStats * 8), l.LastDelivered);
+        BitConverter.TryWriteBytes(b.AsSpan(SyncSoulsAt), Read(Stat.Souls));
         return b;
     }
 
     private static void OnStatDelta(byte[] p)
     {
-        if (!IsHost || p.Length < StatCount * 8) return;
+        if (!IsHost || p.Length < OldStats * 8) return;
         if (_inv == null || Peer.Now < _baselineUntil) { PendingDeltas.Add((p, Channel.From)); return; }
         ApplyJoinerDelta(p, Channel.From);
     }
@@ -337,6 +352,7 @@ internal static class Economy
         PollLocalChanges(); // keep the host's own same-frame changes separate
         for (int i = 0; i < StatCount; i++)
         {
+            if (i * 8 + 8 > p.Length) break; // an older joiner: no souls (theirs stay their own)
             double d = BitConverter.ToDouble(p, i * 8);
             if (Math.Abs(d) <= 1e-9) continue;
             double v = Team.Remote(i, Read((Stat)i), d, out var overspent);

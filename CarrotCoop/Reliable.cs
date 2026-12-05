@@ -65,6 +65,8 @@ internal enum MsgType : byte
     SafeCode = 55,      // host -> everyone: the world's safe code and the sell points showing its clues
     HarvestLost = 56,   // host -> joiner: another player picked that planted carrot first; give yours back
     TutorialState = 57, // host -> everyone: the host's whole tutorial progress (joiners take it as theirs)
+    CreatureState = 58, // whoever runs an awake creature: its health (and an explosive carrot's fuse); the host passes it on
+    CreatureScream = 59, // a mandragora someone runs screamed (woke up); the host passes it on
 }
 
 /// <summary>Wire format for reliable messages and their acknowledgements.</summary>

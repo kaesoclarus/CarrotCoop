@@ -38,6 +38,14 @@ internal sealed class CreatureTable
         return true;
     }
 
+    /// <summary>Hand it to this player (the nearest one now).</summary>
+    public bool Give(uint session, string id)
+    {
+        if (session == 0 || !_owner.TryGetValue(id, out var owner) || owner == 0 || owner == session) return false;
+        _owner[id] = session;
+        return true;
+    }
+
     public bool Release(uint session, string id)
     {
         if (session == 0 || OwnerOf(id) != session) return false;

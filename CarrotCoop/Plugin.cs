@@ -257,6 +257,8 @@ public class Plugin : BasePlugin
             else
             {
                 Creatures.Register(Net, Reliable); CreaturesEnabled = true;
+                try { harmony.PatchAll(typeof(CreatureScreamPatch)); }
+                catch (Exception e) { Logger.LogWarning($"Others won't hear a mandragora scream: {e.Message}"); }
                 try { harmony.PatchAll(typeof(CreaturePatches)); }
                 catch (Exception e) { Logger.LogWarning($"Grabbing a teammate's mandragora disabled: {e.Message}"); }
             }
@@ -392,7 +394,7 @@ public class Plugin : BasePlugin
                        $"economy sync {(EconomyEnabled ? "on" : "off")}, unlock sync {(UnlocksEnabled ? "on" : "off")}");
     }
 
-    internal const string Version = "0.17.9";
+    internal const string Version = "0.18.0";
 
     /// <summary>The game's code and Unity's (the interop assemblies), as opposed to .NET, BepInEx and Harmony.</summary>
     internal static bool IsGameAssembly(System.Reflection.Assembly a)

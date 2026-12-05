@@ -5,7 +5,7 @@ The description below says the mod works with the full game. Before uploading, c
 version below if that needed a new build.
 
 **Name:** CarrotCoop - Co-op Multiplayer
-**Version:** 0.17.9
+**Version:** 0.18.0
 **Category:** Gameplay (or Multiplayer, if the game page has one)
 **Summary (short description, ~250 chars):**
 Play Quadrillion Carrots together: up to 8 players over Steam. Invite friends or join from Steam. Shared harvest,

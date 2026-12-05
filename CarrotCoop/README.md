@@ -11,7 +11,7 @@ their own copy of the game.
 | Players | Each other player shows up in their own colour as the body they picked (farmer, rabbit, snowman with a carrot nose, or giant carrot), walking, running, crouching and jumping, holding the tool they've selected, with their Steam name above. You see them use it as they do: pulling with both hands, stabbing with the fork, sweeping the rake, holding the vacuum, kicking back when something is fired |
 | Map | Teammates, pings and waypoints are on the game's map |
 | Planted carrots | A carrot anyone picks disappears for everyone |
-| Coins, keys, mandragoras | One team wallet. Everyone's earning and spending adds up |
+| Coins, keys, mandragoras, carrot souls | One team wallet. Everyone's earning and spending adds up |
 | Upgrades | Buying an upgrade gives it to everyone (it's paid for once) |
 | World unlocks | Purchases, gates, zones, fields, teleports, tools, robots, sell points, chests, great gates, elevator hatches, key pillars, carrot vision, every mandragora placed in a teleport stone or teleport (so nobody pays for the same stone twice), coin piles, shooting targets, safes (everyone gets the host's code and clues), befriended cats, propeller boxes and loose keys |
 | Used-up things | Pulled props are gone for everyone |

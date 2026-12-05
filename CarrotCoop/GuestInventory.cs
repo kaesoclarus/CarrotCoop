@@ -108,20 +108,21 @@ internal static class GuestInventory
             Plugin.Logger.LogInfo("Guest inventory: the host started a new game since; what you carried there is dropped.");
             return;
         }
-        if (e.Carrots == 0 && e.Ultimate == 0) return;
+        if (e.Carrots == 0 && (e.Ultimate == 0 || Economy.SoulsShared)) return;
         try
         {
             var s = inv.Capture();
-            if (s.Carrots > 0 || s.UltimatePoints > 0) { Plugin.Logger.LogInfo("Guest inventory: already carrying something; not adding the saved one."); return; }
+            bool souls = !Economy.SoulsShared; // shared carrot souls are the team's (the host's save has them)
+            if (s.Carrots > 0 || (souls && s.UltimatePoints > 0)) { Plugin.Logger.LogInfo("Guest inventory: already carrying something; not adding the saved one."); return; }
             var cur = s.CarrotsByField;
             int len = Math.Max(cur?.Length ?? 0, e.ByField.Length);
             var by = new int[len];
             for (int i = 0; i < len; i++) by[i] = i < e.ByField.Length ? e.ByField[i] : 0;
             s.CarrotsByField = new Il2CppStructArray<int>(by);
             s.Carrots = by.Sum();
-            s.UltimatePoints = e.Ultimate;
+            if (souls) s.UltimatePoints = e.Ultimate;
             inv.Restore(s);
-            Plugin.Logger.LogInfo($"Guest inventory: gave back {s.Carrots} carrot(s) and {e.Ultimate} ultimate point(s) from last time.");
+            Plugin.Logger.LogInfo($"Guest inventory: gave back {s.Carrots} carrot(s)" + (souls ? $" and {e.Ultimate} carrot soul(s)" : "") + " from last time.");
             if (s.Carrots > 0) Hud.Show($"You have the {s.Carrots} carrot(s) you carried here last time.");
         }
         catch (Exception ex) { Plugin.Logger.LogWarning($"Guest inventory: couldn't give back what you carried: {ex.Message}"); }

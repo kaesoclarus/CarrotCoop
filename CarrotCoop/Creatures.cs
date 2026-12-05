@@ -21,7 +21,11 @@ namespace CarrotCoop;
 /// their game run it, because it reacts to that game's player; the others show a copy that follows (if they're near
 /// enough to have it out), and remember where it went. When it calms down, its player leaves, or it's too far from
 /// them, it's asleep where it is. Killed, caught or exploded: gone for everyone (the one who did it gets the loot).
-/// Polled, no hooks.
+///
+/// As alone, an awake one reacts to the player nearest to it: the game only knows its own player, so the host hands
+/// it to whichever player is now clearly closest, and their game runs it from there (a mandragora runs from them, an
+/// explosive carrot chases them). Its health and an explosive carrot's fuse go with it, so a handover changes
+/// nothing else. The others hear a mandragora scream and see an explosive carrot glowing and fizzing as it chases.
 /// </summary>
 internal static class Creatures
 {
@@ -31,6 +35,10 @@ internal static class Creatures
     private const float FollowSpeed = 10f;
     private const float SnapDistance = 8f;
     private const int UnloadGuard = 4; // this many vanishing at once is a world being unloaded, not a battle
+    private const float HandoffMargin = 2.5f;   // another player this much closer than the one it reacts to: theirs
+    private const double HandoffAfter = 0.4;    // ...for this long (no flapping between two players side by side)
+    private const float HandoffRange = 80f;     // and near enough that their game has it out (it does within 90 m)
+    private const double StateEvery = 1;        // an armed explosive carrot's fuse, sent this often (health: at once)
 
     private sealed class Local
     {
@@ -51,6 +59,13 @@ internal static class Creatures
         public bool Gone;           // the game destroyed it while out (caught, or went off): over, not put away
         public GameObject CatchBy;  // we grabbed it while another game ran it: catch it once it's ours
         public double CatchUntil;
+
+        public float ArmedTime;     // explosive carrot: how long it's been chasing (the game's own timer)
+        public bool RemoteArmed;    // explosive carrot someone else runs: chasing
+        public float SentHp = -1;   // what we last told the others (when we run it)
+        public double NextState;
+        public uint Candidate;      // host: the player it should go to, if they stay closest
+        public double CandidateSince;
 
         public Component Body => Kind == CreatureKind.Mandragora ? M : X;
         public bool Exists { get { var b = Body; return Active && b != null && !b.WasCollected && b; } }
@@ -92,6 +107,8 @@ internal static class Creatures
         ch.On(MsgType.CreatureRelease, Guard(OnRelease));
         ch.On(MsgType.CreatureOwner, Guard(OnOwner));
         ch.On(MsgType.CreatureGone, Guard(OnGone));
+        ch.On(MsgType.CreatureState, Guard(OnState));
+        ch.On(MsgType.CreatureScream, Guard(OnScream));
         net.LinkSessionChanged += (l, first) =>
         {
             if (!first && Sessions.TryGetValue(l, out var old)) ReleaseAll(old);
@@ -305,9 +322,11 @@ internal static class Creatures
                 float speed = (pos - c.LastPos).magnitude / (float)PollInterval;
                 c.LastPos = pos;
                 Outgoing.Add(new ObjectPose { Id = CreatureWire.Hash(c.Id), X = pos.x, Y = pos.y, Z = pos.z, Yaw = t.eulerAngles.y, Flags = (byte)Mathf.Clamp(speed * 10f, 0, 255) });
+                SendState(c, hp, now);
             }
         }
         if (Outgoing.Count > 0) Plugin.Net.Broadcast(ObjectPose.Encode(Outgoing, creatures: true));
+        if (IsHost) Handoff(now);
 
         if (vanished == null) return;
         if (vanished.Count >= UnloadGuard) { Log($"Creatures: {vanished.Count} vanished at once; not telling anyone."); foreach (var c in vanished) Untrack(c); return; }
@@ -336,7 +355,132 @@ internal static class Creatures
             var a = AnimatorOf(c);
             // Same calculation as the game's: speed relative to the creature's size.
             if (a != null) a.SetFloat(SpeedId(c), c.Speed / Mathf.Max(0.01f, t.localScale.x), 0.2f, Time.deltaTime);
+            if (!_looksFailed)
+                try { LookAlive(c); }
+                catch (Exception e) { _looksFailed = true; Log($"Creatures: copies won't glow or make their sounds ({e.Message})."); }
         }
+    }
+
+    private static bool _looksFailed;
+
+    /// <summary>A copy as it looks and sounds where it's run: a mandragora's running sound, an explosive carrot's
+    /// glow, warning light and fizz while it chases.</summary>
+    private static void LookAlive(Local c)
+    {
+        if (c.M != null)
+        {
+            var run = c.M.RunSource;
+            if (run == null) return;
+            if (c.Speed > 0.5f && !run.isPlaying) run.Play();
+            else if (c.Speed < 0.2f && run.isPlaying) run.Stop();
+            return;
+        }
+        var x = c.X;
+        if (c.RemoteArmed)
+        {
+            c.ArmedTime += Time.deltaTime;
+            x._isArmed = true;
+            x._armedTime = c.ArmedTime;
+            if (x._chaseAudio != null && !x._chaseAudio.isPlaying) x._chaseAudio.Play();
+        }
+        else if (x._isArmed)
+        {
+            x._isArmed = false;
+            if (x._chaseAudio != null) x._chaseAudio.Stop();
+        }
+        x.UpdateEmission();
+    }
+
+    // ---- Health, the fuse and the scream -------------------------------------------------------------
+
+    private static void SendState(Local c, float hp, double now)
+    {
+        bool armed = c.X != null && c.X._isArmed;
+        if (Math.Abs(hp - c.SentHp) < 0.001f && !(armed && now >= c.NextState)) return;
+        c.SentHp = hp;
+        c.NextState = now + StateEvery;
+        float fuse = c.X != null ? c.X._armedTime : 0;
+        Channel.Send(MsgType.CreatureState, CreatureWire.Encode(c.Id, armed ? 1u : 0u, hp, fuse));
+    }
+
+    private static void OnState(byte[] p)
+    {
+        if (!_ready) return;
+        if (IsHost && Channel.From != null) Channel.Broadcast(MsgType.CreatureState, p, except: Channel.From);
+        var m = CreatureWire.Decode(p);
+        if (!All.TryGetValue(m.Id, out var c) || c.Owner == Me) return;
+        c.RemoteArmed = m.Value == 1;
+        c.ArmedTime = m.Y;
+        float hp = m.X;
+        if (!c.Exists || hp <= 0) return;
+        if (c.M != null) { if (c.M.Health != null && Math.Abs(c.M.Health.Current - hp) > 0.001f) c.M.Health.SetCurrent(hp); }
+        else c.X._health = Mathf.RoundToInt(hp);
+        c.Hp = HealthOf(c); // not a hit of ours
+    }
+
+    /// <summary>A mandragora screamed in our game (Harmony, ScreamState.Enter).</summary>
+    internal static void Screamed(Mandragora m)
+    {
+        if (_stopped || !_ready || m == null) return;
+        foreach (var c in All.Values)
+            if (!c.Copy && c.M != null && c.M.Pointer == m.Pointer)
+            {
+                Channel.Send(MsgType.CreatureScream, CreatureWire.Encode(c.Id, 0));
+                return;
+            }
+    }
+
+    private static void OnScream(byte[] p)
+    {
+        if (!_ready) return;
+        if (IsHost && Channel.From != null) Channel.Broadcast(MsgType.CreatureScream, p, except: Channel.From);
+        var m = CreatureWire.Decode(p);
+        if (!All.TryGetValue(m.Id, out var c) || !c.Exists || c.M == null) return;
+        // What the game does when it screams, other than the close-up (that's for whoever woke it): the scream itself,
+        // where it is, and it's on the map.
+        try { if (c.M.WakeUpSource != null) c.M.WakeUpSource.Play(); } catch { }
+        try { c.M.DiscoverOnMap(); } catch { }
+    }
+
+    // ---- Nearest player (host) ---------------------------------------------------------------------
+
+    /// <summary>Awake ones go to whichever player is clearly closest, as alone they react to the (only) player.</summary>
+    private static void Handoff(double now)
+    {
+        var me = Game.World?.Player;
+        if (me == null) return;
+        foreach (var c in All.Values)
+        {
+            if (c.Owner == 0) { c.Candidate = 0; continue; }
+            Vector3 at = c.Owner == Me && c.Exists ? c.Body.transform.position : c.Target;
+            float ownerD = DistanceTo(c.Owner, at, me);
+            uint best = 0;
+            float bestD = float.MaxValue;
+            foreach (var s in Players())
+            {
+                float d = DistanceTo(s, at, me);
+                if (d < bestD) { bestD = d; best = s; }
+            }
+            if (best == 0 || best == c.Owner || bestD > HandoffRange || bestD + HandoffMargin >= ownerD) { c.Candidate = 0; continue; }
+            if (c.Candidate != best) { c.Candidate = best; c.CandidateSince = now; continue; }
+            if (now - c.CandidateSince < HandoffAfter) continue;
+            c.Candidate = 0;
+            if (!Table.Give(best, c.Id)) continue;
+            Log($"Creatures: {c.Kind} goes to the nearest player.");
+            SetOwner(c, best, c.Owner == Me ? default : c.Target, announce: true);
+        }
+    }
+
+    private static IEnumerable<uint> Players()
+    {
+        yield return Me;
+        foreach (var s in Sessions.Values) if (s != 0) yield return s;
+    }
+
+    private static float DistanceTo(uint session, Vector3 at, PlayerCharacter me)
+    {
+        if (session == Me) return Vector3.Distance(me.GetPosition(), at);
+        return Ghosts.TryPose(session, out var p, out _) ? Vector3.Distance(p, at) : float.MaxValue;
     }
 
     private static void ReadPoses()
@@ -682,6 +826,13 @@ internal static class Creatures
         else
         {
             c.X.enabled = true;
+            if (awake && c.RemoteArmed)
+            {
+                // Taken over while it chases: it chases us now, the fuse carrying on where it was.
+                c.X._isArmed = true;
+                c.X._armedTime = c.ArmedTime;
+                c.RemoteArmed = false;
+            }
             if (!awake)
             {
                 c.X._isArmed = false;
@@ -741,5 +892,15 @@ internal static class CreaturePatches
     {
         try { return !Creatures.GrabCopy(__instance, data.Interactor); }
         catch { return true; }
+    }
+}
+
+[HarmonyLib.HarmonyPatch]
+internal static class CreatureScreamPatch
+{
+    [HarmonyLib.HarmonyPostfix, HarmonyLib.HarmonyPatch(typeof(QuadrillionCarrots.AI.MandragoraStates.ScreamState), nameof(QuadrillionCarrots.AI.MandragoraStates.ScreamState.Enter))]
+    private static void AfterEnter(QuadrillionCarrots.AI.MandragoraStates.ScreamState __instance)
+    {
+        try { Creatures.Screamed(__instance.Context); } catch { }
     }
 }
