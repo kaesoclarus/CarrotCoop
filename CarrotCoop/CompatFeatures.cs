@@ -13,8 +13,8 @@ internal static partial class Compat
     /// <summary>Which feature a (top-level) class of the mod belongs to.</summary>
     internal static string FeatureOfClass(string name) => name switch
     {
-        "HarvestSync" or "HarvestPatches" or "Pulls" => Harvest,
-        "Economy" or "GuestInventory" => Economy,
+        "HarvestSync" or "HarvestPatches" or "Pulls" or "PullFx" or "PullFxPatch" => Harvest,
+        "Economy" or "GuestInventory" or "UpgradeGroups" => Economy,
         "Unlocks" or "WorldExtras" or "WorldExtrasPatches" => Unlocks,
         "Ghost" or "Figure" => Ghost,
         "Hud" or "HudView" or "NameTag" or "StatusPanel" => HudFeature,
@@ -27,7 +27,7 @@ internal static partial class Compat
         "Tutorial" or "TutorialPatches" => TutorialFeature,
         "RobotCarry" => RobotCarryFeature,
         "MapMarkers" => MapFeature,
-        "Social" => SocialFeature,
+        "Social" or "TextChat" => SocialFeature,
         "NoPause" or "NoPausePatches" => NoPauseFeature,
         "Pings" => PingsFeature,
         "LooseCarrots" => LooseFeature,

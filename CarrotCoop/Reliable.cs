@@ -68,6 +68,9 @@ internal enum MsgType : byte
     CreatureState = 58, // whoever runs an awake creature: its health (and an explosive carrot's fuse); the host passes it on
     CreatureScream = 59, // a mandragora someone runs screamed (woke up); the host passes it on
     UpgradeSync = 60,   // host -> joiner: every upgrade's level; the joiner's become exactly these
+    UpgradeGroups = 61, // which upgrade groups the sell points offer (first sell point bought, fountain drunk); host keeps the team's
+    LooseTakenBy = 62,  // which player took these loose carrots (so they fly into them); the host passes on the ones it gave them
+    TextChat = 63,      // a typed chat message: session, then the text (relayed)
 }
 
 /// <summary>Wire format for reliable messages and their acknowledgements.</summary>
@@ -196,7 +199,8 @@ internal sealed class ReliableChannel
     /// <summary>Shared game events: the host passes these on from one joiner to all the others.</summary>
     public static bool IsRelayed(MsgType t) =>
         t is MsgType.Harvest or MsgType.UpgradeLevel or MsgType.Unlock or MsgType.PlayerInfo or MsgType.Ping
-            or MsgType.WorldPart or MsgType.PlayerLook or MsgType.Chat or MsgType.TutorialRecord or MsgType.PullProgress or MsgType.Achievement or MsgType.BeaconPlace or MsgType.KeyTaken;
+            or MsgType.WorldPart or MsgType.PlayerLook or MsgType.Chat or MsgType.TutorialRecord or MsgType.PullProgress or MsgType.Achievement or MsgType.BeaconPlace or MsgType.KeyTaken
+            or MsgType.TextChat;
 
     public int PendingCount => _net.Links.Sum(l => l.Unacked.Count);
     public int PendingTo(Link l) => l.Unacked.Count;

@@ -15,7 +15,17 @@ internal static class Keys
 
     private static readonly Dictionary<string, State> States = new();
 
+    /// <summary>While typing in the text chat: CarrotCoop's other keys don't react.</summary>
+    public static bool Suppressed;
+
     public static bool Pressed(ButtonControl c)
+    {
+        bool r = PressedRaw(c);
+        return r && !Suppressed;
+    }
+
+    /// <summary>Pressed, even while typing (the text chat's own keys).</summary>
+    public static bool PressedRaw(ButtonControl c)
     {
         if (c == null) return false;
         string id = c.path;

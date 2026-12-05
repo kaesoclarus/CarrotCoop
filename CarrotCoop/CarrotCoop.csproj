@@ -21,6 +21,7 @@
     <Reference Include="$(BepInExDir)\interop\Il2CppSystem.Core.dll" Private="false" />
     <Reference Include="$(BepInExDir)\interop\UnityEngine.CoreModule.dll" Private="false" />
     <Reference Include="$(BepInExDir)\interop\UnityEngine.PhysicsModule.dll" Private="false" />
+    <Reference Include="$(BepInExDir)\interop\UnityEngine.TerrainModule.dll" Private="false" />
     <Reference Include="$(BepInExDir)\interop\Assembly-CSharp.dll" Private="false" />
     <Reference Include="$(BepInExDir)\interop\ECM2.dll" Private="false" />
     <Reference Include="$(BepInExDir)\interop\Unity.TextMeshPro.dll" Private="false" />

@@ -77,12 +77,13 @@ internal struct HarvestMsg
     public int ChunkX, ChunkY; // chunk coordinate the carrot lived in (int.MinValue if unknown)
     public int PersistentId;   // the carrot's permanent ID within that manager
     public float Px, Py, Pz;   // where it was (used by echo mode and for logging)
+    public uint Session;       // who pulled it, to fly it into their figure (0: not a player's pull, or an older mod)
 
-    public const int Size = 4 * 4 + 12;
+    public const int Size = 4 * 4 + 12; // older mods send just this much (and read only this much)
 
     public byte[] Encode()
     {
-        var b = new byte[Size];
+        var b = new byte[Size + 4];
         var s = b.AsSpan();
         BinaryPrimitives.WriteInt32LittleEndian(s, ManagerKey);
         BinaryPrimitives.WriteInt32LittleEndian(s[4..], ChunkX);
@@ -91,6 +92,7 @@ internal struct HarvestMsg
         BinaryPrimitives.WriteSingleLittleEndian(s[16..], Px);
         BinaryPrimitives.WriteSingleLittleEndian(s[20..], Py);
         BinaryPrimitives.WriteSingleLittleEndian(s[24..], Pz);
+        BinaryPrimitives.WriteUInt32LittleEndian(s[28..], Session);
         return b;
     }
 
@@ -105,6 +107,7 @@ internal struct HarvestMsg
         m.Px = BinaryPrimitives.ReadSingleLittleEndian(b[16..]);
         m.Py = BinaryPrimitives.ReadSingleLittleEndian(b[20..]);
         m.Pz = BinaryPrimitives.ReadSingleLittleEndian(b[24..]);
+        if (b.Length >= Size + 4) m.Session = BinaryPrimitives.ReadUInt32LittleEndian(b[28..]);
         return true;
     }
 }

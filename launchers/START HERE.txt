@@ -1,6 +1,6 @@
 CarrotCoop: co-op for Quadrillion Carrots (up to 8 players)
 ============================================================
-Version 0.18.1, made for the full game. An unofficial fan mod.
+Version 0.18.2, made for the full game. An unofficial fan mod.
 Every player needs their own copy of Quadrillion Carrots on Steam,
 and everyone playing together needs the same CarrotCoop version.
 
@@ -35,6 +35,7 @@ SAVE SLOTS
 IN GAME
   Middle mouse click   drops a marker where you're looking, for everyone
   Shift + middle click sets a waypoint for everyone
+  Enter  text chat (type, Enter sends, Escape cancels)
   F6   quick chat and gestures
   F9   player list: invite friends, see pings, find someone
   F8   shows who's connected, ping, and the team wallet

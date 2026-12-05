@@ -43,6 +43,8 @@ internal static class Unlocks
     private static readonly Dictionary<(byte, string), Component> Objects = new();
     private static readonly HashSet<(byte, string)> Done = new();         // unlocked here (seen or applied)
     private static readonly HashSet<(byte, string)> Pending = new();      // from teammate, object not found yet
+    private static readonly HashSet<(byte, string)> Live = new();         // of those, ones that just happened (not a join's list)
+    private static bool _live; // the unlock being applied just happened in a teammate's game
     private static double _nextScan, _nextPoll;
     private static PlayerCharacter _player;
     private static ToolSelector _tools;
@@ -160,10 +162,14 @@ internal static class Unlocks
         // Full-game world objects. Each is applied the way the game restores it from a save, so nothing pays out twice.
         // Coin piles: the coins themselves reach the team wallet through Economy; here the pile just goes away.
         Add<CoinPile>(19, "coin-pile", c => c.IsCollected, c => c.RestoreCoinPickup(true, 100000));
-        // Shooting targets: restored without effects (the target counter still counts it, as on loading).
-        // Shattering the last target in your own game turns the grenade launcher gold, but a target restored here (shattered
-        // by a teammate) doesn't check: ask the game to, so everyone gets it when the last one goes, wherever it was.
-        Add<ShatterableTarget>(20, "target", t => t.IsShattered, t => { t.RestoreShattered(); GoldenLauncher(); });
+        // Shooting targets. One a teammate just broke breaks here the game's own way (effects, and the target counter's
+        // "targets broken" message, as for whoever broke it); ones already broken when we join are restored quietly,
+        // as on loading. Either way the counter counts it. The last one turns the grenade launcher gold for everyone.
+        Add<ShatterableTarget>(20, "target", t => t.IsShattered, t =>
+        {
+            if (_live) t.SetShattered(true); else t.RestoreShattered();
+            GoldenLauncher();
+        });
         // Safes (their code is the host's, see WorldExtras) and cats: through their own world-loaded handler.
         Add<Safe>(21, "safe", s => s.IsOpen, s =>
         {
@@ -395,6 +401,7 @@ internal static class Unlocks
     {
         if (p.Length < 1 || Echo) return;
         var key = (p[0], Encoding.UTF8.GetString(p, 1, p.Length - 1));
+        Live.Add(key);
         if (!ApplyOne(key)) Pending.Add(key);
     }
 
@@ -402,7 +409,7 @@ internal static class Unlocks
     private static bool ApplyOne((byte, string) key)
     {
         if (_player == null || !_baselined) return false;
-        if (Done.Contains(key)) return true;
+        if (Done.Contains(key)) { Live.Remove(key); return true; }
         if (!KindByCode.TryGetValue(key.Item1, out var k)) return true; // unknown kind (newer mod version): ignore
 
         Action apply;
@@ -420,8 +427,10 @@ internal static class Unlocks
             apply = () => k.Apply(c, slot);
         }
 
+        _live = Live.Remove(key);
         try { Economy.WithoutCharges(apply); }
         catch (Exception e) { Plugin.Logger.LogWarning($"Unlock {k.Name} {key.Item2} failed: {e.Message}"); }
+        finally { _live = false; }
         Done.Add(key);
         Log($"Unlock from teammate: {k.Name} {key.Item2}");
         return true;

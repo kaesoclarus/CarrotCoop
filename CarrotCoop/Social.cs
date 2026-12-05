@@ -53,6 +53,9 @@ internal static class Social
     private static ReliableChannel Channel => Plugin.Reliable;
     private static Peer Net => Plugin.Net;
 
+    /// <summary>Quick chat or the player list is on screen.</summary>
+    public static bool PanelOpen => _panel != Panel.None;
+
     public static void SetKeys(string chat, string players)
     {
         _chatKey = ParseKey(chat, Key.F6, "ChatKey");
@@ -224,6 +227,7 @@ internal static class Social
 
         var kb = Keyboard.current;
         if (kb == null) return;
+        if (TextChat.Typing) { _panel = Panel.None; _drawn = ""; return; } // the text chat has the keys and the panel
         if (Pressed(kb, _chatKey)) Open(Panel.Chat);
         if (Pressed(kb, _playersKey)) Open(Panel.Players);
         if (_panel == Panel.None) { Draw(""); return; }

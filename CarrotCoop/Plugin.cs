@@ -218,6 +218,12 @@ public class Plugin : BasePlugin
                     HarvestEnabled = true;
                 }
                 catch (Exception e) { Logger.LogError($"Harvest sync disabled, couldn't hook the game: {e.Message}"); }
+                if (HarvestEnabled)
+                {
+                    // Only so the others can show our pulls flying into our figure; harvest sync works without it.
+                    try { harmony.PatchAll(typeof(PullFxPatch)); }
+                    catch (Exception e) { Logger.LogWarning($"Other players won't see carrots fly into you: {e.Message}"); }
+                }
             }
         }
         if (HarvestEnabled && Config.Bind("Sync", "PullProgress", true,
@@ -351,6 +357,8 @@ public class Plugin : BasePlugin
         MapEnabled = Config.Bind("Network", "MapMarkers", true, "Show teammates, pings and waypoints on the map.").Value && compat.Ok(Compat.MapFeature);
         var chatKey = Config.Bind("Network", "ChatKey", "F6", "Opens quick chat.").Value;
         var playersKey = Config.Bind("Network", "PlayersKey", "F9", "Opens the player list.").Value;
+        var textChatKey = Config.Bind("Network", "TextChatKey", "Enter",
+            "Opens the text chat: type, then Enter sends and Escape cancels. The game's controls pause while you type.").Value;
         var playerModel = Config.Bind("Network", "PlayerModel", "Farmer",
             "Your body as the other players see it: Farmer, Rabbit, Snowman or Carrot. Can also be changed in the player list (F9).");
         FirstPersonLegs.Enabled = Config.Bind("Network", "FirstPersonLegs", true,
@@ -362,6 +370,11 @@ public class Plugin : BasePlugin
         {
             try { Social.SetKeys(chatKey, playersKey); Social.SetModelSetting(playerModel); Social.SetColorSetting(playerColor); Social.Register(Net, Reliable); SocialEnabled = true; }
             catch (Exception e) { Logger.LogWarning($"Quick chat and player list disabled: {e.Message}"); }
+            if (SocialEnabled)
+            {
+                try { TextChat.SetKey(textChatKey); TextChat.Register(Reliable); }
+                catch (Exception e) { Logger.LogWarning($"Text chat disabled: {e.Message}"); }
+            }
         }
         if (Config.Bind("Network", "NoPause", true,
                 "While someone is connected, your pause menu doesn't stop the world, and alt-tabbing doesn't open it.").Value)
@@ -394,7 +407,7 @@ public class Plugin : BasePlugin
                        $"economy sync {(EconomyEnabled ? "on" : "off")}, unlock sync {(UnlocksEnabled ? "on" : "off")}");
     }
 
-    internal const string Version = "0.18.1";
+    internal const string Version = "0.18.2";
 
     /// <summary>The game's code and Unity's (the interop assemblies), as opposed to .NET, BepInEx and Harmony.</summary>
     internal static bool IsGameAssembly(System.Reflection.Assembly a)
@@ -581,6 +594,7 @@ internal static class PlayerUpdatePatch
 
             if (Plugin.SocialEnabled && !_socialFailed)
             {
+                try { TextChat.Tick(Social.PanelOpen); } catch (Exception e) { Plugin.Logger.LogError($"Text chat: {e.Message}"); }
                 try { Social.Tick(); }
                 catch (Exception e) { _socialFailed = true; Plugin.Logger.LogError($"Quick chat and player list stopped: {e}"); }
                 Perf.Mark("Social");

@@ -5,7 +5,7 @@ The description below says the mod works with the full game. Before uploading, c
 version below if that needed a new build.
 
 **Name:** CarrotCoop - Co-op Multiplayer
-**Version:** 0.18.1
+**Version:** 0.18.2
 **Category:** Gameplay (or Multiplayer, if the game page has one)
 **Summary (short description, ~250 chars):**
 Play Quadrillion Carrots together: up to 8 players over Steam. Invite friends or join from Steam. Shared harvest,
@@ -35,7 +35,7 @@ This is version 0.16. It was made on the demo and tested there with simulated pl
 [list]
 [*][b]Players:[/b] everyone sees the others in their own colour as a farmer, rabbit, snowman or giant carrot (each player picks in F9), with their tool and Steam name, also on the map. You see them use their tools as they do it. Movement stays smooth on a shaky connection.
 [*][b]Joining from the main menu:[/b] when a friend is hosting, the main menu says so; press F7 to join.
-[*][b]Talking without voice:[/b] middle-click drops a "look here" marker, Shift + middle-click a waypoint, F6 quick chat with gestures, F9 the player list.
+[*][b]Talking without voice:[/b] middle-click drops a "look here" marker, Shift + middle-click a waypoint, Enter for text chat, F6 quick chat with gestures, F9 the player list.
 [*][b]Planted carrots:[/b] a carrot anyone picks is gone for everyone, and one being pulled rises out of the ground for everyone as it happens.
 [*][b]Team wallet:[/b] coins, keys and mandragoras are shared. Two purchases at the same moment can't push it below zero.
 [*][b]Upgrades and unlocks:[/b] buying something gives it to everyone (paid once). Gates, zones, fields, teleports, tools, robots, sell points, chests, hatches, key pillars, carrot vision, mandragoras placed in teleports, coin piles, shooting targets, safes (one code for everyone), cats, propeller boxes, loose keys.
@@ -69,7 +69,7 @@ If the installer says the Unity version differs (after a game update), start the
 [*][b]Host:[/b] start the game and load your world.
 [*][b]Invite:[/b] the host presses [b]F9[/b] > Invite friends.
 [*][b]Or join:[/b] in the Steam friends list, right-click the host > [b]Join Game[/b]. Or start the game, load any world, and press [b]F7[/b] when the message says a friend is hosting.
-[*][b]F8:[/b] status panel (who's connected, ping, team wallet). [b]F6:[/b] quick chat. [b]F9:[/b] player list. [b]Middle mouse:[/b] ping marker.
+[*][b]F8:[/b] status panel (who's connected, ping, team wallet). [b]Enter:[/b] text chat. [b]F6:[/b] quick chat. [b]F9:[/b] player list. [b]Middle mouse:[/b] ping marker.
 [/list]
 
 [size=4][b]Problems?[/b][/size]

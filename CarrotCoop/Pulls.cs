@@ -49,12 +49,13 @@ internal static unsafe class Pulls
         if (_stopped) return;
         var world = Game.World;
         var ptr = world != null ? world.Pointer : IntPtr.Zero;
-        if (ptr != _world) { _world = ptr; Sent.Clear(); Applied.Clear(); Incoming.Clear(); }
-        if (!Connected || Plugin.Net.Mode == NetMode.Echo) { Incoming.Clear(); return; }
+        if (ptr != _world) { _world = ptr; Sent.Clear(); Applied.Clear(); Incoming.Clear(); Showing.Clear(); }
+        if (!Connected || Plugin.Net.Mode == NetMode.Echo) { Incoming.Clear(); Showing.Clear(); return; }
         if (Peer.Now < Economy.ReadyAt) return;
         try
         {
             if (Incoming.Count > 0) Apply();
+            Animate();
             if (Peer.Now >= _nextSend)
             {
                 _nextSend = Peer.Now + SendEvery;
@@ -113,47 +114,95 @@ internal static unsafe class Pulls
         }
     }
 
+    // Carrots another player is pulling, as shown here: eased towards their latest value every frame (updates come
+    // ~10 times a second in steps; set straight away the carrot jumps between stages), and held there so our own game
+    // doesn't heal it back up in between (which made it bob: healed, lowered again, healed...).
+    private sealed class Shown
+    {
+        public Vector2Int Chunk;
+        public float Target, Now, Drawn = -1;
+        public double Heard;
+    }
+    private static readonly Dictionary<(int Key, int Id), Shown> Showing = new();
+    private const float Ease = 12f;           // per second, towards the latest value
+    private const double Forget = 10;         // no news for this long: they stopped (or left); let it heal
+
     private static void Apply()
     {
-        int lowered = 0;
+        int added = 0;
         foreach (var (key, recs) in Incoming)
         {
-            CarrotManagerBurst m = null;
-            foreach (var (k, mm) in HarvestSync.AllManagers) if (k == key) { m = mm; break; }
-            if (m == null || m.WasCollected) continue;
+            CarrotManagerBurst m = ManagerOf(key);
+            if (m == null) continue;
             foreach (var r in recs)
             {
-                Chunk chunk = null;
-                int idx = -1;
-                if (r.ChunkX != short.MinValue && m._chunks.TryGetValue(new Vector2Int(r.ChunkX, r.ChunkY), out chunk) && chunk != null)
-                    idx = HarvestSync.IndexOfId(chunk, r.Id);
-                else if (Applied.ContainsKey((key, r.Id)))
-                    HarvestSync.FindCarrot(m, r.Id, null, out chunk, out idx);
-                if (chunk == null || idx < 0) continue; // not loaded here, or already gone
-                HarvestSync.Healths(chunk, out float* h, out float* max, out int n);
-                if (idx >= n || max[idx] <= 0) continue;
-                float mx = max[idx], current = h[idx] / mx;
                 var k = (key, r.Id);
-                if (r.Left >= 0.999f)
+                if (!Showing.TryGetValue(k, out var s))
                 {
-                    // They let go and it healed: undo what we showed of their pull, unless we've been pulling it since.
-                    if (Applied.TryGetValue(k, out var shown) && Math.Abs(shown - current) < Ours) h[idx] = mx;
-                    else continue;
-                    Applied.Remove(k);
+                    if (r.Left >= 0.999f) continue; // healed and we never showed it
+                    if (r.ChunkX == short.MinValue) continue;
+                    var coord = new Vector2Int(r.ChunkX, r.ChunkY);
+                    if (!m._chunks.TryGetValue(coord, out Chunk chunk) || chunk == null) continue;
+                    int idx = HarvestSync.IndexOfId(chunk, r.Id);
+                    if (idx < 0) continue;
+                    HarvestSync.Healths(chunk, out float* h, out float* max, out int n);
+                    if (idx >= n || max[idx] <= 0) continue;
+                    float current = h[idx] / max[idx];
+                    if (Math.Max(r.Left, Floor) >= current) continue; // we're further along ourselves
+                    Showing[k] = s = new Shown { Chunk = coord, Now = current };
+                    added++;
                 }
-                else
-                {
-                    float target = Math.Max(r.Left, Floor);
-                    if (target >= current) continue; // we're further along ourselves
-                    h[idx] = target * mx;
-                    Applied[k] = target;
-                    lowered++;
-                }
+                else if (r.ChunkX != short.MinValue) s.Chunk = new Vector2Int(r.ChunkX, r.ChunkY);
+                s.Target = r.Left >= 0.999f ? 1f : Math.Max(r.Left, Floor);
+                s.Heard = Peer.Now;
+            }
+        }
+        Incoming.Clear();
+        if (added > 0 && _logBudget-- > 0) Plugin.Logger.LogInfo($"Pull progress: showing {added} carrot(s) another player is pulling.");
+    }
+
+    private static CarrotManagerBurst ManagerOf(int key)
+    {
+        foreach (var (k, mm) in HarvestSync.AllManagers)
+            if (k == key) return mm != null && !mm.WasCollected ? mm : null;
+        return null;
+    }
+
+    private static readonly List<(int, int)> Done = new();
+    private static double _nextRedraw;
+
+    /// <summary>Every frame: move each shown carrot a little towards where the other player has it.</summary>
+    private static void Animate()
+    {
+        if (Showing.Count == 0) return;
+        float t = Math.Min(1f, Time.deltaTime * Ease);
+        bool redraw = Peer.Now >= _nextRedraw; // redrawing a chunk costs; 30 times a second looks smooth
+        if (redraw) _nextRedraw = Peer.Now + 1.0 / 30;
+        Done.Clear();
+        foreach (var (k, s) in Showing)
+        {
+            var m = ManagerOf(k.Key);
+            if (m == null || !m._chunks.TryGetValue(s.Chunk, out Chunk chunk) || chunk == null) { Done.Add(k); continue; }
+            int idx = HarvestSync.IndexOfId(chunk, k.Id);
+            if (idx < 0) { Done.Add(k); continue; } // pulled out (harvest sync took it away) or gone
+            HarvestSync.Healths(chunk, out float* h, out float* max, out int n);
+            if (idx >= n || max[idx] <= 0) { Done.Add(k); continue; }
+            float mx = max[idx], current = h[idx] / mx;
+            if (current < s.Now - Ours) { Done.Add(k); continue; } // we're pulling it ourselves now: ours counts
+            if (Peer.Now - s.Heard > Forget) s.Target = 1f;
+            float next = s.Now + (s.Target - s.Now) * t;
+            if (Math.Abs(s.Target - next) < 0.002f) next = s.Target;
+            s.Now = next;
+            if (next >= 0.999f) { h[idx] = mx; Done.Add(k); }
+            else h[idx] = next * mx;
+            Applied[k] = next;
+            if ((redraw || next >= 0.999f) && (Math.Abs(s.Drawn - next) > 1e-5f || Math.Abs(current - next) > 1e-4f)) // ours moved, or the game healed it
+            {
+                s.Drawn = next;
                 chunk.UpdateMatrix(idx);
                 HarvestSync.MarkDirty(m, chunk);
             }
         }
-        Incoming.Clear();
-        if (lowered > 0 && _logBudget-- > 0) Plugin.Logger.LogInfo($"Pull progress: showing {lowered} carrot(s) another player is pulling.");
+        foreach (var k in Done) { Showing.Remove(k); Applied.Remove(k); }
     }
 }

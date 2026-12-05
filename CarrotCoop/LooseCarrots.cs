@@ -94,6 +94,7 @@ internal static partial class LooseCarrots
     {
         ch.On(MsgType.LooseLanded, p => Guard(OnLanded, p));
         ch.On(MsgType.LooseGone, p => Guard(OnGone, p));
+        ch.On(MsgType.LooseTakenBy, p => Guard(OnTakenBy, p));
         ch.On(MsgType.LooseRefund, p => Guard(OnRefund, p));
         ch.On(MsgType.LooseSync, p => Guard(_ => { if (IsHost && Channel.From != null && !SnapshotFor.Contains(Channel.From)) SnapshotFor.Add(Channel.From); }, p));
     }
@@ -346,6 +347,14 @@ internal static partial class LooseCarrots
 
     private static void ReportTaken(int key, Share s, List<int> gone)
     {
+        var where = new List<Vector3>(gone.Count);
+        foreach (var id in gone)
+        {
+            Vector3 at = default;
+            if (s.Moving.TryGetValue(id, out var mc) && mc != null && mc.PersistentId == id) at = mc.Position;
+            else if (s.Shared.TryGetValue(id, out var se)) at = se.Pos;
+            where.Add(at);
+        }
         foreach (var id in gone) { s.Shared.Remove(id); s.Moving.Remove(id); }
         NoteTaken(key, gone);
         _taken += gone.Count;
@@ -359,10 +368,14 @@ internal static partial class LooseCarrots
                 else { _refund++; _conflicts++; } // a joiner's report got here first
             }
             foreach (var p in LooseWire.EncodeIds(key, kept)) Channel.Send(MsgType.LooseGone, p);
+            var keptWhere = new List<Vector3>(kept.Count);
+            for (int i = 0, j = 0; i < gone.Count && j < kept.Count; i++) if (gone[i] == kept[j]) { keptWhere.Add(where[i]); j++; }
+            SendTakenBy(key, kept, keptWhere);
         }
         else
         {
             foreach (var p in LooseWire.EncodeIds(key, gone)) Channel.Send(MsgType.LooseGone, p);
+            SendTakenBy(key, gone, where);
         }
         Log($"Loose carrots: {gone.Count} taken here.");
         gone.Clear();
@@ -378,6 +391,7 @@ internal static partial class LooseCarrots
             s.Shared.Remove(id);
             s.Moving.Remove(id);
             for (int i = s.Incoming.Count - 1; i >= 0; i--) if (s.Incoming[i].Id == id) s.Incoming.RemoveAt(i);
+            NoteGone(m, s, id);
             EndProxy(s.Key, id);
             if (RemoveFromWorld(m, id, null)) done++;
         }

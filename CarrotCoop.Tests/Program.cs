@@ -124,6 +124,9 @@ internal static class Program
         var hb = hm.Encode();
         Check(HarvestMsg.TryDecode(hb, out var hm2) && hm2.ManagerKey == -123456 && hm2.ChunkX == -3 && hm2.ChunkY == 17 && hm2.PersistentId == 98765 && hm2.Pz == 300,
               "HarvestMsg encodes and decodes");
+        var hs = new HarvestMsg { ManagerKey = 5, PersistentId = 6, Session = 0xCAFE }.Encode();
+        Check(HarvestMsg.TryDecode(hs, out var hs2) && hs2.Session == 0xCAFE && HarvestMsg.TryDecode(hs.AsSpan(0, HarvestMsg.Size), out var hs3) && hs3.Session == 0 && hs3.PersistentId == 6,
+              "HarvestMsg carries the puller's session, and reads an older mod's message without it");
 
         var msg = new ReliableWire.Message { From = 1, To = 2, Epoch = 3, Base = 4, Id = 42, Type = MsgType.Harvest, Payload = hb };
         var rb = ReliableWire.Encode(msg);

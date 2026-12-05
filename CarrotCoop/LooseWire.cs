@@ -113,6 +113,39 @@ internal static class LooseWire
         return packets;
     }
 
+    /// <summary>Loose carrots one player took: [int key][uint session][ushort n] then n x int id.</summary>
+    public static List<byte[]> EncodeTakenBy(int key, uint session, IReadOnlyList<int> ids)
+    {
+        var packets = new List<byte[]>();
+        const int head = 4 + 4 + 2;
+        int per = (MaxBytes - head) / 4;
+        for (int start = 0; start < ids.Count; start += per)
+        {
+            int n = Math.Min(per, ids.Count - start);
+            var b = new byte[head + n * 4];
+            BitConverter.TryWriteBytes(b.AsSpan(0, 4), key);
+            BitConverter.TryWriteBytes(b.AsSpan(4, 4), session);
+            BitConverter.TryWriteBytes(b.AsSpan(8, 2), (ushort)n);
+            for (int i = 0; i < n; i++) BitConverter.TryWriteBytes(b.AsSpan(head + i * 4, 4), ids[start + i]);
+            packets.Add(b);
+        }
+        return packets;
+    }
+
+    public static bool TryDecodeTakenBy(byte[] p, out int key, out uint session, out List<int> ids)
+    {
+        const int head = 4 + 4 + 2;
+        key = 0; session = 0; ids = null;
+        if (p == null || p.Length < head) return false;
+        key = BitConverter.ToInt32(p, 0);
+        session = BitConverter.ToUInt32(p, 4);
+        int n = BitConverter.ToUInt16(p, 8);
+        if (p.Length != head + n * 4) return false;
+        ids = new List<int>(n);
+        for (int i = 0; i < n; i++) ids.Add(BitConverter.ToInt32(p, head + i * 4));
+        return true;
+    }
+
     public static bool TryDecodeIds(byte[] p, out int key, out List<int> ids)
     {
         key = 0; ids = null;
@@ -197,6 +230,8 @@ internal sealed class LooseClaims
     }
 
     public bool IsTaken(int key, int id) => _by.ContainsKey((key, id));
+
+    public bool IsBy(int key, int id, uint session) => _by.TryGetValue((key, id), out var s) && s == session;
 
     /// <summary>Planted again (the replant lever): it can be dug and taken afresh.</summary>
     public void Release(int key, int id) => _by.Remove((key, id));

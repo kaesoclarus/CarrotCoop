@@ -29,7 +29,7 @@ internal static unsafe class HarvestSync
 
     // Raw field offsets inside the IL2CPP Chunk object (read from the game's metadata at runtime).
     private static int _offPersistentId = -1, _offQueryPositions = -1, _offFieldId = -1, _offRotation = -1, _offScale = -1,
-                       _offHealth = -1, _offMaxHealth = -1;
+                       _offHealth = -1, _offMaxHealth = -1, _offMatrices = -1;
 
     private static int FieldOffset(Type t, string field)
     {
@@ -47,6 +47,7 @@ internal static unsafe class HarvestSync
         _offScale = FieldOffset(typeof(Chunk), "Scale");
         _offHealth = FieldOffset(typeof(Chunk), "Health");
         _offMaxHealth = FieldOffset(typeof(Chunk), "MaxHealth");
+        _offMatrices = FieldOffset(typeof(Chunk), "Matrices");
         Plugin.Logger.LogInfo($"Chunk offsets: PersistentId=0x{_offPersistentId:X} QueryPositions=0x{_offQueryPositions:X}");
     }
 
@@ -62,6 +63,22 @@ internal static unsafe class HarvestSync
     {
         var (p, n) = NativeList(chunk, _offPersistentId);
         return p != IntPtr.Zero && index >= 0 && index < n ? ((int*)p)[index] : -1;
+    }
+
+    /// <summary>The carrot's pose as the game draws it (raised as far as it has been pulled).</summary>
+    internal static bool MatrixAt(Chunk chunk, int index, out Matrix4x4 m)
+    {
+        m = default;
+        var (p, n) = NativeList(chunk, _offMatrices);
+        if (p == IntPtr.Zero || index < 0 || index >= n) return false;
+        m = ((Matrix4x4*)p)[index];
+        return true;
+    }
+
+    internal static int FieldIdAt(Chunk chunk, int index)
+    {
+        var (p, n) = NativeList(chunk, _offFieldId);
+        return p != IntPtr.Zero && index >= 0 && index < n ? ((int*)p)[index] : 0;
     }
 
     internal static Vector3 PositionAt(Chunk chunk, int index)
@@ -382,10 +399,28 @@ internal static unsafe class HarvestSync
             ChunkX = coord.x, ChunkY = coord.y, PersistentId = id,
             Px = pos.x, Py = pos.y, Pz = pos.z,
         };
-        uint eid = Plugin.Reliable.Send(MsgType.Harvest, msg.Encode());
         if (Together) Note(msg.ManagerKey, id);
-        _sent++;
-        Log($"Harvest sent #{eid}: carrot {id} chunk ({coord.x},{coord.y}) at {pos}");
+        // Sent once this frame's work is done: by then the game has shown whether the carrot flew into our player
+        // (picked, so the others show it flying into our figure) or was knocked loose (it flies about on its own).
+        Outgoing.Add(msg);
+        if (Outgoing.Count > 5000) FlushOutgoing();
+    }
+
+    private static readonly List<HarvestMsg> Outgoing = new();
+
+    private static void FlushOutgoing()
+    {
+        if (Outgoing.Count == 0) return;
+        uint me = Plugin.Net.LocalSession;
+        foreach (var h in Outgoing)
+        {
+            var msg = h;
+            if (msg.ChunkX != int.MinValue && PullFx.PickedHere(new Vector3(msg.Px, msg.Py, msg.Pz), 0.6f)) msg.Session = me;
+            uint eid = Plugin.Reliable.Send(MsgType.Harvest, msg.Encode());
+            _sent++;
+            Log($"Harvest sent #{eid}: carrot {msg.PersistentId} chunk ({msg.ChunkX},{msg.ChunkY}) at ({msg.Px:0.#}, {msg.Py:0.#}, {msg.Pz:0.#})");
+        }
+        Outgoing.Clear();
     }
 
     /// <summary>Reliable-channel handler for incoming harvests.</summary>
@@ -411,6 +446,8 @@ internal static unsafe class HarvestSync
 
     internal static void Tick()
     {
+        FlushOutgoing();
+        PullFx.Tick();
         TickGiveBack();
         ServePending();
         Summary();
@@ -533,6 +570,7 @@ internal static unsafe class HarvestSync
         if (chunk != null && index >= 0)
         {
             int removedId = PersistentIdAt(chunk, index);
+            if (!echo && h.Session != 0) { _step = "pull animation"; PullFx.Play(m, chunk, index, h.Session); }
             _step = "RemoveQuietly";
             RemoveQuietly(m, chunk, index);
             // RemoveCarrotAt only changes the data; the game's own callers also flag the chunk so its
@@ -579,6 +617,7 @@ internal static unsafe class HarvestSync
     internal static void OnManagerUpdate(CarrotManagerBurst m)
     {
         Register(m);
+        try { FlushOutgoing(); } catch (Exception e) { LogApplyError("send", 0, e); } // before any loose-carrot news about them
         if (Plugin.LooseEnabled) LooseCarrots.AfterManagerUpdate(m, KeyOf(m)); // catches its own errors
     }
 

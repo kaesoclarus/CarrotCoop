@@ -13,7 +13,7 @@ settings to edit.
 
 - **Players:** everyone sees the others in their own colour as a farmer, rabbit, snowman or giant carrot (each player
   picks), walking, running, crouching and jumping with their tool and Steam name, also on the map, moving smoothly even on a shaky connection. You see them
-  use their tools as they do it. Pings, waypoints, quick chat and a player list.
+  use their tools as they do it. Pings, waypoints, text chat, quick chat and a player list.
 - **Joining from the main menu:** when a friend is hosting, the main menu says so; press F7 to join them.
 - **Inviting:** the host invites Steam friends from the player list (F9); friends can also join from Steam.
 - **Field progress:** every carrot anyone sells counts, so fields complete for everyone.

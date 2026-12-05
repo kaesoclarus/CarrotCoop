@@ -111,6 +111,7 @@ internal static class Economy
         ch.On(MsgType.Snapshot, OnSnapshot);
         ch.On(MsgType.StatSync, OnStatSync);
         ch.On(MsgType.UpgradeSync, OnUpgradeSync);
+        UpgradeGroups.Register(ch);
     }
 
     /// <summary>
@@ -243,6 +244,7 @@ internal static class Economy
         else if (IsHost) TickHost(now);
 
         TickUpgrades(now);
+        if (!Echo) UpgradeGroups.Tick(now);
     }
 
     /// <summary>Notice what the game changed by itself (earning, buying) since last frame.</summary>

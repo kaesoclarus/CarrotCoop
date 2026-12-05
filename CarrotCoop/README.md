@@ -21,6 +21,7 @@ their own copy of the game.
 | Field progress | Every carrot anyone sells counts for its field, so fields, key pillars, zones and bonuses complete for everyone |
 | World | Collectables, energy balls, elevators, doors, fountains (and the bonus they give, for the whole team), and a finished tutorial |
 | Carrying robots | Any player can pick a robot up and put it down; the host's game runs it |
+| Text chat | **Enter**: type a message, Enter sends, Escape cancels. The game's controls pause while you type. Messages show in the message list and over the sender's figure |
 | Quick chat | **F6**: a short list of phrases with gestures (arrow keys, Enter). The text shows over your figure |
 | Player list | **F9**: who's here and their ping, where they are, friends you can join. The host can invite friends (Steam's invite window, or a list if the Steam overlay is off), remove someone (Delete twice) and change the number of places (Left/Right). A joiner can choose to keep the co-op world as their save after leaving |
 | Tutorial | Progress on tutorial objectives counts for everyone as you go |
@@ -134,6 +135,7 @@ Settings are in `<game folder>\BepInEx\config\local.carrotcoop.cfg` (created the
 | Network | MaxPlayers | 8 | Most players in one game, host included (2-8). Only the host's setting counts |
 | Network | PlayerName | | Your name as others see it. Empty = your Steam name |
 | Network | ChatKey | F6 | Opens quick chat |
+| Network | TextChatKey | Enter | Opens the text chat (Enter sends, Escape cancels) |
 | Network | PlayersKey | F9 | Opens the player list |
 | Network | PlayerModel | Farmer | Your body as others see it: `Farmer`, `Rabbit`, `Snowman`, `Carrot`. Also changed in the player list (F9) |
 | Network | FirstPersonLegs | true | Look down to see your own body's legs (your player model) |

@@ -164,7 +164,7 @@ internal static partial class LooseCarrots
     private static void EndProxy(int key, int id)
     {
         var k = (key, id);
-        if (Proxies.Remove(k, out var p) && p.Go != null && !p.Go.WasCollected && p.Go) Object.Destroy(p.Go);
+        if (Proxies.Remove(k, out var p) && p.Go != null && !p.Go.WasCollected && p.Go) { NoteProxyEnd(key, id, p); Object.Destroy(p.Go); }
         Ended[k] = Peer.Now + IgnoreAfterEnd;
         if (Ended.Count > 2000) Ended.Clear();
     }
@@ -175,6 +175,7 @@ internal static partial class LooseCarrots
             if (p.Go != null && !p.Go.WasCollected && p.Go) Object.Destroy(p.Go);
         Proxies.Clear();
         Ended.Clear();
+        ClearTakenBy();
     }
 
     // ---- The copy -----------------------------------------------------------------------------------------
