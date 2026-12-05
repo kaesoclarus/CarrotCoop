@@ -7,7 +7,7 @@ using CarrotCoop;
 /// <summary>Tells the game which CarrotCoop version the bots speak, so it doesn't warn about an older one.</summary>
 internal static class BotVersion
 {
-    public const string Version = "0.18.0"; // keep in step with Plugin.Version
+    public const string Version = "0.18.1"; // keep in step with Plugin.Version
 
     public static void Send(ReliableChannel ch, Link l)
     {

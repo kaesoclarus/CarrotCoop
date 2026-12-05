@@ -67,6 +67,7 @@ internal enum MsgType : byte
     TutorialState = 57, // host -> everyone: the host's whole tutorial progress (joiners take it as theirs)
     CreatureState = 58, // whoever runs an awake creature: its health (and an explosive carrot's fuse); the host passes it on
     CreatureScream = 59, // a mandragora someone runs screamed (woke up); the host passes it on
+    UpgradeSync = 60,   // host -> joiner: every upgrade's level; the joiner's become exactly these
 }
 
 /// <summary>Wire format for reliable messages and their acknowledgements.</summary>

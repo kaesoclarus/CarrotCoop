@@ -110,6 +110,7 @@ internal static class Economy
         ch.On(MsgType.Hello, _ => OnHello());
         ch.On(MsgType.Snapshot, OnSnapshot);
         ch.On(MsgType.StatSync, OnStatSync);
+        ch.On(MsgType.UpgradeSync, OnUpgradeSync);
     }
 
     /// <summary>
@@ -397,12 +398,77 @@ internal static class Economy
             if (lvl < last) continue; // a reload, not a purchase
             if (Echo) { Log($"Upgrade (echo, not shared): {id} -> level {lvl}"); continue; }
             SendUpgradeLevel(id, lvl);
+            JustBought[id] = (lvl, now);
             Log($"Upgrade bought: {id} -> level {lvl}");
         }
 
         if (PendingLevels.Count > 0)
             foreach (var (id, lvl) in new List<KeyValuePair<string, int>>(PendingLevels))
                 if (ApplyUpgradeLevel(id, lvl)) PendingLevels.Remove(id);
+
+        // Host: everyone's upgrades are the host's, checked now and then (a joiner's own save can show through).
+        if (IsHost && now >= _nextUpgradeSync && Plugin.Net.Links.Count > 0)
+        {
+            _nextUpgradeSync = now + UpgradeSyncEvery;
+            var levels = EncodeLevels();
+            foreach (var l in Plugin.Net.Links) if (l.RemoteSession != 0) Channel.SendTo(l, MsgType.UpgradeSync, levels);
+        }
+    }
+
+    private const double UpgradeSyncEvery = 20;
+    private const double BoughtGrace = 5; // our purchase may not have reached the host yet
+    private static double _nextUpgradeSync;
+    private static readonly Dictionary<string, (int Level, double At)> JustBought = new();
+
+    private static byte[] EncodeLevels()
+    {
+        using var ms = new MemoryStream();
+        using var w = new BinaryWriter(ms);
+        w.Write(Upgrades.Count);
+        foreach (var (id, u) in Upgrades) { w.Write(id); w.Write(u.CurrentLevel); }
+        return ms.ToArray();
+    }
+
+    /// <summary>Joiner: make every upgrade exactly the host's level (down too: ours came from our own save).</summary>
+    private static int MatchLevels(byte[] p)
+    {
+        int changed = 0;
+        using var r = new BinaryReader(new MemoryStream(p));
+        int n = r.ReadInt32();
+        for (int i = 0; i < n; i++)
+        {
+            var id = r.ReadString();
+            int lvl = r.ReadInt32();
+            if (!Upgrades.TryGetValue(id, out var u)) { PendingLevels[id] = lvl; continue; }
+            int had = u.CurrentLevel;
+            if (had == lvl) continue;
+            if (had > lvl && JustBought.TryGetValue(id, out var jb) && jb.Level >= had && Peer.Now - jb.At < BoughtGrace)
+                continue; // we just bought that level: it's on its way to the host
+            if (had > lvl)
+            {
+                try { WithoutCharges(() => u.ResetLevel()); }
+                catch (Exception e) { Plugin.Logger.LogWarning($"Upgrade {id}: couldn't go back to the host's level {lvl}: {e.Message}"); }
+            }
+            ApplyUpgradeLevel(id, lvl);
+            LastLevel[id] = u.CurrentLevel;
+            if (u.CurrentLevel != had)
+            {
+                changed++;
+                Plugin.Logger.LogInfo($"Upgrade {id}: level {had} -> host's {u.CurrentLevel}.");
+            }
+        }
+        return changed;
+    }
+
+    private static void OnUpgradeSync(byte[] p)
+    {
+        if (!IsJoiner || _inv == null || Peer.Now < _baselineUntil || !_gotSnapshot) return; // the join snapshot does this first
+        try
+        {
+            int changed = MatchLevels(p);
+            if (changed > 0) Hud.Show($"{changed} upgrade(s) set back to the team's level.", seconds: 5);
+        }
+        catch (Exception e) { Plugin.Logger.LogWarning($"Upgrade sync: {e.Message}"); }
     }
 
     private static void ScanUpgrades(double now)
@@ -445,7 +511,8 @@ internal static class Economy
         if (IsHost && Upgrades.TryGetValue(id, out var mine) && level > mine.CurrentLevel + 1)
         {
             Channel.Veto = true;
-            Plugin.Logger.LogWarning($"Upgrade {id}: {Connection.NameOf(Channel.From?.RemoteSession ?? 0)} sent level {level}, we're at {mine.CurrentLevel}: ignored (their own save's progress).");
+            Plugin.Logger.LogWarning($"Upgrade {id}: {Connection.NameOf(Channel.From?.RemoteSession ?? 0)} sent level {level}, we're at {mine.CurrentLevel}: ignored (their own save's progress); setting them back to the team's levels.");
+            if (Channel.From != null) Channel.SendTo(Channel.From, MsgType.UpgradeSync, EncodeLevels());
             return;
         }
         if (!ApplyUpgradeLevel(id, level))
