@@ -11,7 +11,8 @@ namespace CarrotCoop;
 /// Typed chat. Enter (Network/TextChatKey) opens a line to type in, Enter sends it, Escape cancels. While typing the
 /// game's own controls are switched off (so W doesn't walk you forward), and so are CarrotCoop's other keys. Messages
 /// show in the message list and over the sender's figure; the last few are listed while typing.
-/// Text comes from the keyboard's own text input, so any layout and accents work.
+/// Typing reads key presses: the layout's own letters, shift for capitals and the usual symbols. The keyboard's text
+/// event can't be hooked from here (IL2CPP can't wrap a char delegate), so accents and dead keys don't type.
 /// </summary>
 internal static class TextChat
 {
@@ -21,17 +22,78 @@ internal static class TextChat
     private const double ShowFor = 10;
 
     private static Key _key = Key.Enter;
-    private static bool _typing, _registered, _stopped, _sawBackspaceChar;
+    private static bool _typing, _registered, _stopped;
     private static int _openedFrame = -1, _closedFrame = -1;
     private static readonly StringBuilder Line = new();
-    private static readonly List<char> Typed = new();
-    private static readonly object TypedLock = new();
     private static readonly List<(string Who, string Text, bool Me)> History = new();
     private static readonly List<InputAction> Paused = new();
-    private static double _nextSend, _nextDraw;
+    private static double _nextSend, _nextDraw, _backRepeat;
     private static string _drawn;
-    private static Keyboard _hooked;
-    private static Il2CppSystem.Action<char> _onText;
+
+    private const double RepeatDelay = 0.45, RepeatEvery = 0.05;
+
+    private static readonly Key[] TextKeys = BuildTextKeys();
+
+    private static Key[] BuildTextKeys()
+    {
+        var l = new List<Key>();
+        for (var k = Key.A; k <= Key.Z; k++) l.Add(k);
+        for (var k = Key.Digit1; k <= Key.Digit0; k++) l.Add(k);
+        for (var k = Key.Numpad0; k <= Key.Numpad9; k++) l.Add(k);
+        l.AddRange(new[]
+        {
+            Key.Space, Key.Backquote, Key.Quote, Key.Semicolon, Key.Comma, Key.Period, Key.Slash, Key.Backslash,
+            Key.LeftBracket, Key.RightBracket, Key.Minus, Key.Equals, Key.OEM1, Key.OEM2, Key.OEM3, Key.OEM4, Key.OEM5,
+            Key.NumpadDivide, Key.NumpadMultiply, Key.NumpadPlus, Key.NumpadMinus, Key.NumpadPeriod,
+        });
+        return l.ToArray();
+    }
+
+    // A US keyboard's character for each key, plain and with shift (used when the layout's label isn't one character,
+    // and for shifted symbols).
+    private static readonly Dictionary<Key, (char Plain, char Shifted)> Us = new()
+    {
+        [Key.Backquote] = ('`', '~'), [Key.Quote] = ('\'', '"'), [Key.Semicolon] = (';', ':'), [Key.Comma] = (',', '<'),
+        [Key.Period] = ('.', '>'), [Key.Slash] = ('/', '?'), [Key.Backslash] = ('\\', '|'), [Key.LeftBracket] = ('[', '{'),
+        [Key.RightBracket] = (']', '}'), [Key.Minus] = ('-', '_'), [Key.Equals] = ('=', '+'),
+        [Key.Digit1] = ('1', '!'), [Key.Digit2] = ('2', '@'), [Key.Digit3] = ('3', '#'), [Key.Digit4] = ('4', '$'),
+        [Key.Digit5] = ('5', '%'), [Key.Digit6] = ('6', '^'), [Key.Digit7] = ('7', '&'), [Key.Digit8] = ('8', '*'),
+        [Key.Digit9] = ('9', '('), [Key.Digit0] = ('0', ')'),
+    };
+
+    private static readonly Dictionary<char, char> UsShift = BuildUsShift();
+
+    private static Dictionary<char, char> BuildUsShift()
+    {
+        var d = new Dictionary<char, char>();
+        foreach (var (plain, shifted) in Us.Values) d[plain] = shifted;
+        return d;
+    }
+
+    /// <summary>The character a key types on this keyboard (its layout's label), or '\0'.</summary>
+    private static char CharOf(Keyboard kb, Key k, bool shift)
+    {
+        switch (k)
+        {
+            case Key.Space: return ' ';
+            case Key.NumpadDivide: return '/';
+            case Key.NumpadMultiply: return '*';
+            case Key.NumpadPlus: return '+';
+            case Key.NumpadMinus: return '-';
+            case Key.NumpadPeriod: return '.';
+        }
+        if (k >= Key.Numpad0 && k <= Key.Numpad9) return (char)('0' + (k - Key.Numpad0));
+        string name = null;
+        try { name = kb[k].displayName; } catch { }
+        char c;
+        if (name != null && name.Length == 1) c = name[0];
+        else if (k >= Key.A && k <= Key.Z) c = (char)('a' + (k - Key.A));
+        else if (Us.TryGetValue(k, out var us)) c = us.Plain;
+        else return '\0';
+        if (char.IsLetter(c)) return shift ? char.ToUpperInvariant(c) : char.ToLowerInvariant(c);
+        if (shift && UsShift.TryGetValue(c, out var sh)) return sh;
+        return c;
+    }
 
     private static ReliableChannel Channel => Plugin.Reliable;
 
@@ -84,16 +146,20 @@ internal static class TextChat
 
             KeepGamePaused();
             bool changed = false;
-            lock (TypedLock)
+            if (Time.frameCount != _openedFrame && !kb.ctrlKey.isPressed && !kb.altKey.isPressed)
             {
-                foreach (var c in Typed)
+                bool shift = kb.shiftKey.isPressed;
+                foreach (var k in TextKeys)
                 {
-                    if (c == '\b') { _sawBackspaceChar = true; if (Line.Length > 0) Line.Length--; changed = true; }
-                    else if (c >= ' ' && c != '\u007f' && Line.Length < MaxChars) { Line.Append(c); changed = true; }
+                    if (!Keys.PressedRaw(kb[k]) || Line.Length >= MaxChars) continue;
+                    char c = CharOf(kb, k, shift);
+                    if (c >= ' ' && c != '\u007f') { Line.Append(c); changed = true; }
                 }
-                Typed.Clear();
             }
-            if (!_sawBackspaceChar && Keys.PressedRaw(kb[Key.Backspace]) && Line.Length > 0) { Line.Length--; changed = true; }
+            // Backspace; held down, it repeats.
+            var back = kb[Key.Backspace];
+            if (Keys.PressedRaw(back)) { _backRepeat = Peer.Now + RepeatDelay; if (Line.Length > 0) { Line.Length--; changed = true; } }
+            else if (back.isPressed && Peer.Now >= _backRepeat && Line.Length > 0) { _backRepeat = Peer.Now + RepeatEvery; Line.Length--; changed = true; }
             if (Time.frameCount != _openedFrame)
             {
                 if (Keys.PressedRaw(kb[Key.Escape])) { Close(); return; }
@@ -121,14 +187,6 @@ internal static class TextChat
         Keys.Suppressed = true;
         _openedFrame = Time.frameCount;
         Line.Clear();
-        lock (TypedLock) Typed.Clear();
-        if (_hooked == null || _hooked.Pointer != kb.Pointer)
-        {
-            Unhook();
-            _onText ??= (Il2CppSystem.Action<char>)new Action<char>(c => { lock (TypedLock) if (Typed.Count < 256) Typed.Add(c); });
-            kb.add_onTextInput(_onText);
-            _hooked = kb;
-        }
         PauseGame();
         _nextDraw = 0;
     }
@@ -142,13 +200,6 @@ internal static class TextChat
         ResumeGame();
         _drawn = null;
         HudView.SetPanel("");
-    }
-
-    private static void Unhook()
-    {
-        if (_hooked != null && _onText != null)
-            try { if (!_hooked.WasCollected) _hooked.remove_onTextInput(_onText); } catch { }
-        _hooked = null;
     }
 
     // ---- The game's controls ---------------------------------------------------------------------------

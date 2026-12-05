@@ -43,6 +43,7 @@ internal static class InteropRefresh
         if (string.Equals(File.ReadAllText(stamp).Trim(), hash, StringComparison.OrdinalIgnoreCase))
         {
             CleanUp(interop, cache);
+            if (!File.Exists(Path.Combine(interop, BepInExHashFile))) WriteBepInExHash(log, interop); // set up before this existed
             return;
         }
 
@@ -63,6 +64,7 @@ internal static class InteropRefresh
             string tools = EnsureTools(bep, repo, mayDownload, log);
             Rebuild(log, game, bep, interop, tools);
             File.WriteAllText(stamp, hash);
+            WriteBepInExHash(log, interop);
             try { File.Delete(failed); } catch { }
             log.LogMessage($"CarrotCoop is set up for the new game version ({sw.Elapsed.TotalMinutes:0.0} min).");
         }
@@ -222,6 +224,61 @@ internal static class InteropRefresh
         }
         p.WaitForExit();
         if (p.ExitCode != 0) throw new InvalidOperationException($"{Path.GetFileName(exe)} failed with exit code {p.ExitCode} (see {logFile})");
+    }
+
+    // ---- BepInEx's own "up to date" check -------------------------------------------------------------------
+
+    internal const string BepInExHashFile = "assembly-hash.txt";
+
+    /// <summary>
+    /// BepInEx compares a hash of the game with interop\assembly-hash.txt at every launch and, with its own generator
+    /// switched off, warns "Interop assemblies are possibly out of date" when they differ. It only writes that file
+    /// when it generates the files itself, so after we generate them, write it for it. Only quiets the warning:
+    /// a failure here is logged and changes nothing else.
+    /// </summary>
+    private static void WriteBepInExHash(ManualLogSource log, string interop)
+    {
+        try
+        {
+            string h = BepInExHash();
+            if (string.IsNullOrEmpty(h)) return;
+            File.WriteAllText(Path.Combine(interop, BepInExHashFile), h);
+        }
+        catch (Exception e) { log.LogWarning($"Couldn't note the interop files as current for BepInEx ({e.Message}); harmless."); }
+    }
+
+    /// <summary>BepInEx's own Il2CppInteropManager.ComputeHash, else the same calculation done here.</summary>
+    private static string BepInExHash()
+    {
+        try
+        {
+            var t = Type.GetType("BepInEx.Unity.IL2CPP.Il2CppInteropManager, BepInEx.Unity.IL2CPP");
+            var m = t?.GetMethod("ComputeHash", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic |
+                                                System.Reflection.BindingFlags.Public, null, Type.EmptyTypes, null);
+            if (m != null && m.ReturnType == typeof(string) && m.Invoke(null, null) is string s && s.Length == 32) return s;
+        }
+        catch { }
+        return ComputeBepInExHash(Paths.GameRootPath, Path.Combine(Paths.BepInExRootPath, "unity-libs"), Path.Combine(Paths.BepInExRootPath, "core"));
+    }
+
+    /// <summary>MD5 of GameAssembly.dll, then each unity-libs DLL's name and bytes, then the versions of the generator
+    /// and Cpp2IL that BepInEx ships, as lowercase hex (as BepInEx 6 computes it).</summary>
+    internal static string ComputeBepInExHash(string game, string unityLibs, string core)
+    {
+        using var md5 = MD5.Create();
+        void Bytes(byte[] b) => md5.TransformBlock(b, 0, b.Length, b, 0);
+        void Str(string s) => Bytes(System.Text.Encoding.UTF8.GetBytes(s));
+        Bytes(File.ReadAllBytes(Path.Combine(game, "GameAssembly.dll")));
+        if (Directory.Exists(unityLibs))
+            foreach (var f in Directory.EnumerateFiles(unityLibs, "*.dll", SearchOption.TopDirectoryOnly))
+            {
+                Str(Path.GetFileName(f));
+                Bytes(File.ReadAllBytes(f));
+            }
+        Str(System.Reflection.AssemblyName.GetAssemblyName(Path.Combine(core, "Il2CppInterop.Generator.dll")).Version!.ToString());
+        Str(System.Reflection.AssemblyName.GetAssemblyName(Path.Combine(core, "Cpp2IL.Core.dll")).Version!.ToString());
+        md5.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+        return Convert.ToHexString(md5.Hash!).ToLowerInvariant();
     }
 
     private static string Sha256(string path)
