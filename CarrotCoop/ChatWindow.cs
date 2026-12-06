@@ -74,7 +74,8 @@ internal static class ChatWindow
             if (_typing) Mouse();
             string line = typing ?? "";
             bool cursor = (int)(Peer.Now * 2) % 2 == 0;
-            string input = _typing ? $"<color=#FFD966>> {Esc(line)}{(cursor ? "|" : " ")}</color>" : "<color=#FFFFFF55>Enter to chat</color>";
+            string hint = line.Length == 0 ? "   <color=#FFFFFF66><i>drag the yellow corner to resize</i></color>" : "";
+            string input = _typing ? $"<color=#FFD966>> {Esc(line)}{(cursor ? "|" : " ")}</color>{hint}" : "<color=#FFFFFF55>Enter to chat</color>";
             if (input != _line) { _line = input; _input.text = input; }
             if (_dirty) Redraw();
         }

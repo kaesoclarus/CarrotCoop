@@ -210,6 +210,24 @@ internal static class Robots
         return (f & FOwned) != 0 && (f & (FSleeping | FAngry | FBusy | FCarried)) == 0 && !r.IsCarried;
     }
 
+    /// <summary>Joiner, just before the game picks up a copy: if its frozen brain is stuck in a box-handling state (which
+    /// the game won't pick up from), put it in its idle state. The host's robot is the one really working.</summary>
+    internal static void UnfreezeForCarry(Robot r)
+    {
+        var m = r.Machine;
+        var cur = m?.Current;
+        if (cur == null) return;
+        if (cur.TryCast<QuadrillionCarrots.AI.RobotStates.PickupBoxState>() == null
+            && cur.TryCast<QuadrillionCarrots.AI.RobotStates.SellBoxState>() == null) return;
+        foreach (var kv in m._stateMap)
+            if (kv.Value != null && kv.Value.TryCast<QuadrillionCarrots.AI.RobotStates.IdleState>() != null)
+            {
+                m.Current = kv.Value;
+                if (_logBudget-- > 0) Plugin.Logger.LogInfo($"Robots: '{r.gameObject.name}' set idle here so it can be picked up.");
+                return;
+            }
+    }
+
     internal static Robot Find(int id) =>
         All.TryGetValue(id, out var e) && e.Robot != null && !e.Robot.WasCollected && e.Robot ? e.Robot : null;
 
@@ -484,6 +502,34 @@ internal static class RobotPatches
     {
         try { if (Robots.PuppetCanBeCarried(__instance) is bool ok) __result = ok; }
         catch { }
+    }
+
+    // Picking a robot up (Robot.TryCarry) doesn't ask CanBeCarried: it checks the same things itself, plus that the
+    // robot can find its way (its NavMesh agent, which is off on a joiner's copy) and what its brain is doing (frozen
+    // on a joiner's copy). So on a copy the host says is free, those two are made to pass for the length of the call.
+    private static IntPtr _forcing;
+
+    [HarmonyLib.HarmonyPrefix, HarmonyLib.HarmonyPatch(typeof(Robot), nameof(Robot.TryCarry), typeof(Transform))]
+    private static bool BeforeTryCarry(Robot __instance, ref bool __result)
+    {
+        try
+        {
+            if (Robots.PuppetCanBeCarried(__instance) is not bool ok) return true;
+            if (!ok) { __result = false; return false; }
+            _forcing = __instance.Pointer;
+            Robots.UnfreezeForCarry(__instance);
+        }
+        catch (System.Exception e) { Plugin.Logger.LogWarning($"Robots: pickup check: {e.Message}"); }
+        return true;
+    }
+
+    [HarmonyLib.HarmonyFinalizer, HarmonyLib.HarmonyPatch(typeof(Robot), nameof(Robot.TryCarry), typeof(Transform))]
+    private static void AfterTryCarry() => _forcing = IntPtr.Zero;
+
+    [HarmonyLib.HarmonyPostfix, HarmonyLib.HarmonyPatch(typeof(Robot), "get_CanNavigate")]
+    private static void AfterCanNavigate(Robot __instance, ref bool __result)
+    {
+        if (_forcing != IntPtr.Zero && __instance.Pointer == _forcing) __result = true;
     }
 
     [HarmonyLib.HarmonyPostfix, HarmonyLib.HarmonyPatch(typeof(Robot), nameof(Robot.TryInstallPropeller))]
