@@ -71,6 +71,7 @@ internal enum MsgType : byte
     UpgradeGroups = 61, // which upgrade groups the sell points offer (first sell point bought, fountain drunk); host keeps the team's
     LooseTakenBy = 62,  // which player took these loose carrots (so they fly into them); the host passes on the ones it gave them
     TextChat = 63,      // a typed chat message: session, then the text (relayed)
+    LogShare = 64,      // joiner -> host: a compressed slice of the joiner's BepInEx log (testing aid)
 }
 
 /// <summary>Wire format for reliable messages and their acknowledgements.</summary>

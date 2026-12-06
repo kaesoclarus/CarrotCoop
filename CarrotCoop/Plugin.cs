@@ -354,11 +354,22 @@ public class Plugin : BasePlugin
                 catch (Exception e) { Logger.LogWarning($"Achievements aren't shared: {e.Message}"); }
             }
         }
+        LogShare.Share = Config.Bind("Network", "ShareLogWithHost", true,
+            "While you're in someone else's world, send your BepInEx log to the host's game, so they have it to help fix " +
+            "bugs (saved in their BepInEx\\CarrotCoop-logs). It holds your Steam name and ID, and what BepInEx and the mods logged.").Value;
+        LogShare.Keep = Config.Bind("Network", "KeepPlayerLogs", true,
+            "When hosting, save the logs your players' games send (BepInEx\\CarrotCoop-logs, the newest 60 kept).").Value;
+        try { LogShare.Register(Net, Reliable); }
+        catch (Exception e) { Logger.LogWarning($"Log sharing disabled: {e.Message}"); }
         MapEnabled = Config.Bind("Network", "MapMarkers", true, "Show teammates, pings and waypoints on the map.").Value && compat.Ok(Compat.MapFeature);
         var chatKey = Config.Bind("Network", "ChatKey", "F6", "Opens quick chat.").Value;
         var playersKey = Config.Bind("Network", "PlayersKey", "F9", "Opens the player list.").Value;
         var textChatKey = Config.Bind("Network", "TextChatKey", "Enter",
             "Opens the text chat: type, then Enter sends and Escape cancels. The game's controls pause while you type.").Value;
+        ChatWindow.Width = Config.Bind("Network", "ChatWidth", 520f,
+            "Width of the chat window (bottom-right), in screen units at 1920x1080. Also set by dragging its corner while typing.");
+        ChatWindow.Height = Config.Bind("Network", "ChatHeight", 240f,
+            "Height of the chat window, in screen units at 1920x1080. Also set by dragging its corner while typing.");
         var playerModel = Config.Bind("Network", "PlayerModel", "Farmer",
             "Your body as the other players see it: Farmer, Rabbit, Snowman or Carrot. Can also be changed in the player list (F9).");
         FirstPersonLegs.Enabled = Config.Bind("Network", "FirstPersonLegs", true,
@@ -407,7 +418,7 @@ public class Plugin : BasePlugin
                        $"economy sync {(EconomyEnabled ? "on" : "off")}, unlock sync {(UnlocksEnabled ? "on" : "off")}");
     }
 
-    internal const string Version = "0.18.3";
+    internal const string Version = "0.18.4";
 
     /// <summary>The game's code and Unity's (the interop assemblies), as opposed to .NET, BepInEx and Harmony.</summary>
     internal static bool IsGameAssembly(System.Reflection.Assembly a)

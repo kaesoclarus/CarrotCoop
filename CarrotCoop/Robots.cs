@@ -29,6 +29,8 @@ internal static class Robots
         public Robot Robot;
         public int Id;
         public bool Puppet;                    // switched off here, following the host
+        public byte Flags;                     // the host's last flags for it
+        public bool HasFlags;
         public Vector3 Target;
         public bool Digging;
         // Wheel animation on puppets (the robot's own code normally drives it).
@@ -48,8 +50,9 @@ internal static class Robots
     private static double _appliedPosesTime;
     private static int _logBudget = 20;
 
-    // Pose flags (byte): 1 active, 2 digging, 4 asleep, 8 angry, 16 owned.
-    private const byte FActive = 1, FDigging = 2, FSleeping = 4, FAngry = 8, FOwned = 16, FPropeller = 32;
+    // Pose flags (byte): 1 active, 2 digging, 4 asleep, 8 angry, 16 owned, 32 propeller, 64 busy (loading or selling a
+    // box: can't be picked up), 128 carried (by someone).
+    private const byte FActive = 1, FDigging = 2, FSleeping = 4, FAngry = 8, FOwned = 16, FPropeller = 32, FBusy = 64, FCarried = 128;
 
     /// <summary>Joiner: robots here are puppets of the host's (their own thinking is skipped).</summary>
     internal static bool PuppetsHere => Plugin.RobotsEnabled && Plugin.Net.Mode == NetMode.Join;
@@ -195,6 +198,18 @@ internal static class Robots
         else if (net.Mode == NetMode.Join) TickJoiner();
     }
 
+    /// <summary>Joiner: can this robot copy be picked up? The copy's own robot brain is switched off here (its state
+    /// stays wherever it was when we joined), so ask what the host's robot is doing instead. Null: leave the game's answer.</summary>
+    internal static bool? PuppetCanBeCarried(Robot r)
+    {
+        if (!PuppetsHere || r == null) return null;
+        int id = IdOf(r);
+        if (id == 0 || !All.TryGetValue(id, out var e) || !e.Puppet || !e.HasFlags) return null;
+        if (Plugin.RobotCarryEnabled && RobotCarry.IsMine(id)) return null;
+        byte f = e.Flags;
+        return (f & FOwned) != 0 && (f & (FSleeping | FAngry | FBusy | FCarried)) == 0 && !r.IsCarried;
+    }
+
     internal static Robot Find(int id) =>
         All.TryGetValue(id, out var e) && e.Robot != null && !e.Robot.WasCollected && e.Robot ? e.Robot : null;
 
@@ -260,6 +275,9 @@ internal static class Robots
             if (r.IsAngry) flags |= FAngry;
             if (r.IsPurchased) flags |= FOwned;
             try { if (r._hasPropeller) flags |= FPropeller; } catch { }
+            if (r.IsCarried || RobotCarry.HeldByJoiner(e.Id)) flags |= FCarried;
+            else if (r.IsPurchased && !r.IsSleeping && !r.IsAngry)
+                try { if (!r.CanBeCarried) flags |= FBusy; } catch { }
             Outgoing.Add(new ObjectPose { Id = e.Id, X = p.x, Y = p.y, Z = p.z, Yaw = t.eulerAngles.y, Flags = flags });
         }
         if (Outgoing.Count > 0) Plugin.Net.Broadcast(ObjectPose.Encode(Outgoing));
@@ -289,6 +307,8 @@ internal static class Robots
                 e.TargetYaw = p.Yaw;
                 e.Digging = (p.Flags & FDigging) != 0;
                 e.HasTarget = true;
+                e.Flags = p.Flags;
+                e.HasFlags = true;
                 SyncState(e, p.Flags);
                 if (firstFix && e.Robot) e.Robot.transform.SetPositionAndRotation(e.Target, Quaternion.Euler(0, p.Yaw, 0));
             }
@@ -458,6 +478,13 @@ internal static class RobotPatches
 
     [HarmonyLib.HarmonyPrefix, HarmonyLib.HarmonyPatch(typeof(Robot), "LateUpdate")]
     private static bool BeforeLateUpdate() => !Robots.PuppetsHere;
+
+    [HarmonyLib.HarmonyPostfix, HarmonyLib.HarmonyPatch(typeof(Robot), "get_CanBeCarried")]
+    private static void AfterCanBeCarried(Robot __instance, ref bool __result)
+    {
+        try { if (Robots.PuppetCanBeCarried(__instance) is bool ok) __result = ok; }
+        catch { }
+    }
 
     [HarmonyLib.HarmonyPostfix, HarmonyLib.HarmonyPatch(typeof(Robot), nameof(Robot.TryInstallPropeller))]
     private static void AfterInstallPropeller(Robot __instance, bool __result)

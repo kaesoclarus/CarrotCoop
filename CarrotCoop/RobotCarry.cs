@@ -30,6 +30,9 @@ internal static class RobotCarry
         net.LinkRemoved += l => Drop(l.RemoteSession);
     }
 
+    /// <summary>Host: is a joiner carrying this robot?</summary>
+    public static bool HeldByJoiner(int id) => Held.ContainsKey(id);
+
     /// <summary>Joiner: is this robot in our own hands (so it mustn't follow the host's)?</summary>
     public static bool IsMine(int id) => _mine != 0 && _mine == id;
 
