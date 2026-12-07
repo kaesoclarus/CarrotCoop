@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Il2CppInterop.Runtime;
 using QuadrillionCarrots;
@@ -447,6 +447,7 @@ internal static class Robots
     internal static void PuppetFrame(Robot r)
     {
         try { r.UpdateTemporaryExpression(Time.deltaTime); } catch { }
+        try { r.UpdateCollectorPickupAnimations(Time.deltaTime); } catch { } // carrots flying into it (LooseCarrots.TakenBy)
     }
 
     private static void MakePuppet(Entry e)

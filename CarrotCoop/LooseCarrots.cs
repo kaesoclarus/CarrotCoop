@@ -95,6 +95,7 @@ internal static partial class LooseCarrots
         ch.On(MsgType.LooseLanded, p => Guard(OnLanded, p));
         ch.On(MsgType.LooseGone, p => Guard(OnGone, p));
         ch.On(MsgType.LooseTakenBy, p => Guard(OnTakenBy, p));
+        ch.On(MsgType.LooseTakenByRobot, p => Guard(OnTakenByRobot, p));
         ch.On(MsgType.LooseRefund, p => Guard(OnRefund, p));
         ch.On(MsgType.LooseSync, p => Guard(_ => { if (IsHost && Channel.From != null && !SnapshotFor.Contains(Channel.From)) SnapshotFor.Add(Channel.From); }, p));
     }
@@ -371,6 +372,7 @@ internal static partial class LooseCarrots
             var keptWhere = new List<Vector3>(kept.Count);
             for (int i = 0, j = 0; i < gone.Count && j < kept.Count; i++) if (gone[i] == kept[j]) { keptWhere.Add(where[i]); j++; }
             SendTakenBy(key, kept, keptWhere);
+            SendTakenByRobot(key, kept, keptWhere);
         }
         else
         {

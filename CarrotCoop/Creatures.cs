@@ -875,6 +875,25 @@ internal static class Creatures
     }
 
     private static void Log(string s) { if (_logBudget-- > 0) Plugin.Logger.LogInfo(s); }
+
+    // Testing aid: guests reported they couldn't pull mandragoras out of the ground. Say what each hit found.
+    private static int _hitLogs = 30;
+    private static (IntPtr M, string When) _lastHit;
+
+    internal static void NoteHit(Mandragora m, float damage, string when)
+    {
+        if (_hitLogs <= 0 || m == null) return;
+        if (_lastHit.M == m.Pointer && _lastHit.When == when) return; // one line per mandragora and stage, not per frame
+        _lastHit = (m.Pointer, when);
+        _hitLogs--;
+        Local c = null;
+        foreach (var l in All.Values) if (l.M != null && l.M.Pointer == m.Pointer) { c = l; break; }
+        string state = "?";
+        try { var cur = m.Machine?.Current; state = cur == null ? "none" : cur.Cast<Il2CppSystem.Object>().GetIl2CppType().Name; } catch { }
+        Plugin.Logger.LogInfo($"Creatures: mandragora hit {when} ({damage:0.##} damage): " +
+            (c == null ? "not in the shared list" : $"'{c.Id}' owner {c.Owner} copy {c.Copy}") +
+            $", sleeping {m.IsSleeping}, dead {m.IsDead}, enabled {m.enabled}, restoring {m.IsRestoring}, state {state}, health {(m.Health != null ? m.Health.Current : -1):0.##}, mode {Plugin.Net.Mode}");
+    }
 }
 
 [HarmonyLib.HarmonyPatch]
@@ -885,6 +904,18 @@ internal static class CreaturePatches
     {
         if (__result) return;
         try { if (Creatures.CanGrabCopy(__instance)) __result = true; } catch { }
+    }
+
+    [HarmonyLib.HarmonyPrefix, HarmonyLib.HarmonyPatch(typeof(Mandragora), nameof(Mandragora.ReceiveDamage), typeof(float), typeof(bool))]
+    private static void BeforeDamage(Mandragora __instance, float damage)
+    {
+        try { if (Plugin.Net.Mode != NetMode.Off) Creatures.NoteHit(__instance, damage, "before"); } catch { }
+    }
+
+    [HarmonyLib.HarmonyPostfix, HarmonyLib.HarmonyPatch(typeof(Mandragora), nameof(Mandragora.ReceiveDamage), typeof(float), typeof(bool))]
+    private static void AfterDamage(Mandragora __instance, float damage)
+    {
+        try { if (Plugin.Net.Mode != NetMode.Off) Creatures.NoteHit(__instance, damage, "after"); } catch { }
     }
 
     [HarmonyLib.HarmonyPrefix, HarmonyLib.HarmonyPatch(typeof(Mandragora), nameof(Mandragora.Interact))]

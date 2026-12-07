@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
@@ -72,6 +72,7 @@ internal enum MsgType : byte
     LooseTakenBy = 62,  // which player took these loose carrots (so they fly into them); the host passes on the ones it gave them
     TextChat = 63,      // a typed chat message: session, then the text (relayed)
     LogShare = 64,      // joiner -> host: a compressed slice of the joiner's BepInEx log (testing aid)
+    LooseTakenByRobot = 65, // host -> everyone: which robot collected these loose carrots (so they fly into it)
 }
 
 /// <summary>Wire format for reliable messages and their acknowledgements.</summary>

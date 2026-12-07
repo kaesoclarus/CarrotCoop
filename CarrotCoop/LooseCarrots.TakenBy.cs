@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using QuadrillionCarrots;
 using UnityEngine;
@@ -62,9 +62,10 @@ internal static partial class LooseCarrots
     {
         var k = (s.Key, id);
         double now = Peer.Now;
-        if (!PoseOf(m, s, id, out var pose)) { Takers.Remove(k); return; }
+        if (!PoseOf(m, s, id, out var pose)) { Takers.Remove(k); RobotTakers.Remove(k); return; }
         pose.T = now;
         if (Takers.Remove(k, out var t)) { if (now - t.T < TakenMemory) FlyPose(m, pose, t.Who); }
+        else if (RobotTakers.Remove(k, out var rt)) { if (now - rt.T < TakenMemory) FlyRobot(m, pose, rt.Robot); }
         else GonePose[k] = pose;
         if (GonePose.Count > 2000) Prune(now);
     }
@@ -131,5 +132,102 @@ internal static partial class LooseCarrots
         foreach (var k in drop) ProxyPose.Remove(k);
     }
 
-    private static void ClearTakenBy() { GonePose.Clear(); Takers.Clear(); ProxyPose.Clear(); }
+    private static void ClearTakenBy() { GonePose.Clear(); Takers.Clear(); ProxyPose.Clear(); RobotTakers.Clear(); RobotWork.Clear(); }
+
+    // ---- Robots: a collector's carrots fly into it on joiners too ------------------------------------
+    // Only the host's game runs robots. It notes where each collector is vacuuming (the game's own collect call); a
+    // carrot it reports as taken near one is said to be that robot's, and each joiner plays the game's own robot pickup
+    // animation (Robot.AnimateCollectedCarrot) on its copy. A picture only: what's in the robot comes from the host.
+
+    private const double RobotMemory = 1.0;
+    private const float RobotReachSlack = 1.5f;
+    private static readonly Dictionary<int, (Vector3 At, float Radius, double T)> RobotWork = new();
+    private static readonly Dictionary<(int Key, int Id), (int Robot, double T)> RobotTakers = new();
+    private static int _robotFlights;
+
+    /// <summary>Host, from the patch on the game's robot collect: this robot is collecting around here now.</summary>
+    internal static void NoteRobotCollecting(QuadrillionCarrots.AI.Robot r, float radius)
+    {
+        if (!IsHost || !_wasConnected || r == null) return;
+        int id = Robots.IdOf(r);
+        if (id == 0) return;
+        Vector3 at;
+        try { at = r.CollectorPickupCenter; } catch { at = r.transform.position; }
+        RobotWork[id] = (at, radius, Peer.Now);
+    }
+
+    private static void SendTakenByRobot(int key, List<int> ids, List<Vector3> where)
+    {
+        if (RobotWork.Count == 0 || ids.Count == 0) return;
+        double now = Peer.Now;
+        Dictionary<int, List<int>> by = null;
+        for (int i = 0; i < ids.Count && i < where.Count; i++)
+        {
+            var p = where[i];
+            int best = 0;
+            float bestD = float.MaxValue;
+            foreach (var (rid, w) in RobotWork)
+            {
+                if (now - w.T > RobotMemory) continue;
+                float dx = w.At.x - p.x, dz = w.At.z - p.z, d = dx * dx + dz * dz, reach = w.Radius + RobotReachSlack;
+                if (d <= reach * reach && Math.Abs(w.At.y - p.y) < 4f && d < bestD) { best = rid; bestD = d; }
+            }
+            if (best == 0) continue;
+            by ??= new Dictionary<int, List<int>>();
+            if (!by.TryGetValue(best, out var list)) by[best] = list = new List<int>();
+            list.Add(ids[i]);
+        }
+        if (by == null) return;
+        foreach (var (rid, list) in by)
+            foreach (var packet in LooseWire.EncodeTakenBy(key, unchecked((uint)rid), list)) Channel.Send(MsgType.LooseTakenByRobot, packet);
+    }
+
+    private static void OnTakenByRobot(byte[] p)
+    {
+        if (IsHost || !_wasConnected || !LooseWire.TryDecodeTakenBy(p, out int key, out uint robot, out var ids)) return;
+        int rid = unchecked((int)robot);
+        double now = Peer.Now;
+        CarrotManagerBurst m = null;
+        foreach (var (k, mm) in HarvestSync.AllManagers) if (k == key) { m = mm; break; }
+        foreach (var id in ids)
+        {
+            var k = (key, id);
+            if (GonePose.Remove(k, out var pose)) { if (now - pose.T < TakenMemory) FlyRobot(m, pose, rid); }
+            else RobotTakers[k] = (rid, now);
+        }
+        if (RobotTakers.Count > 2000)
+        {
+            var drop = new List<(int, int)>();
+            foreach (var (k, v) in RobotTakers) if (now - v.T > TakenMemory) drop.Add(k);
+            foreach (var k in drop) RobotTakers.Remove(k);
+        }
+    }
+
+    private static void FlyRobot(CarrotManagerBurst m, Pose pose, int robotId)
+    {
+        if (m == null || m.WasCollected) return;
+        var r = Robots.Find(robotId);
+        if (r == null) return;
+        var cam = Camera.main;
+        if (cam != null && (cam.transform.position - pose.P).sqrMagnitude > 150f * 150f) return;
+        var profile = m.SelectedLodProfile;
+        if (profile == null) return;
+        float sc = pose.S > 0.01f ? pose.S : 1f;
+        try { r.AnimateCollectedCarrot(profile, m._terrain, pose.P, pose.Q, Vector3.one * sc); }
+        catch (Exception e) { if (_robotFlights++ < 3) Plugin.Logger.LogWarning($"Loose carrots: robot pickup animation: {e.Message}"); return; }
+        if (_robotFlights++ == 0) Plugin.Logger.LogInfo("Loose carrots: showing a robot collecting the host's way.");
+    }
+}
+
+/// <summary>Host: where each collector robot is vacuuming (see LooseCarrots.NoteRobotCollecting).</summary>
+[HarmonyLib.HarmonyPatch]
+internal static class RobotCollectPatch
+{
+    [HarmonyLib.HarmonyPrefix, HarmonyLib.HarmonyPatch(typeof(CarrotManagerBurst), nameof(CarrotManagerBurst.CollectLooseCarrots),
+        new[] { typeof(QuadrillionCarrots.AI.Robot), typeof(float), typeof(int) },
+        new[] { HarmonyLib.ArgumentType.Normal, HarmonyLib.ArgumentType.Normal, HarmonyLib.ArgumentType.Ref })]
+    private static void BeforeCollect(QuadrillionCarrots.AI.Robot robot, float radius)
+    {
+        try { LooseCarrots.NoteRobotCollecting(robot, radius); } catch { }
+    }
 }
