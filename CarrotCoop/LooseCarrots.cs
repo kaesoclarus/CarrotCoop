@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using QuadrillionCarrots;
@@ -394,10 +394,10 @@ internal static partial class LooseCarrots
         int done = 0;
         foreach (var id in s.IncomingGone)
         {
+            NoteGone(m, s, id); // first: it finds a resting carrot (tucked into its chunk) through its shared entry
             s.Shared.Remove(id);
             s.Moving.Remove(id);
             for (int i = s.Incoming.Count - 1; i >= 0; i--) if (s.Incoming[i].Id == id) s.Incoming.RemoveAt(i);
-            NoteGone(m, s, id);
             EndProxy(s.Key, id);
             if (RemoveFromWorld(m, id, null)) done++;
         }

@@ -1,6 +1,6 @@
 CarrotCoop: co-op for Quadrillion Carrots (up to 8 players)
 ============================================================
-Version 0.18.9, made for the full game. An unofficial fan mod.
+Version 0.19.0, made for the full game. An unofficial fan mod.
 Every player needs their own copy of Quadrillion Carrots on Steam,
 and everyone playing together needs the same CarrotCoop version.
 

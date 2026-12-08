@@ -41,6 +41,7 @@ public class Plugin : BasePlugin
     internal static bool NoPauseEnabled;
     internal static bool PingsEnabled;
     internal static bool GrenadesEnabled;
+    internal static bool SalesEnabled;
 
     public override void Load()
     {
@@ -357,6 +358,15 @@ public class Plugin : BasePlugin
                 catch (Exception e) { Logger.LogWarning($"Other players' grenades aren't shown: {e.Message}"); }
             }
         }
+        if (Config.Bind("Sync", "SaleAnimation", true, "Show carrots flying into a sell point when another player (or the host's robot) sells (a picture only).").Value)
+        {
+            if (!compat.Ok(Compat.SalesFeature)) Logger.LogWarning("Other players' sales aren't shown (game changed).");
+            else
+            {
+                try { harmony.PatchAll(typeof(SaleFxPatch)); SaleFx.Register(Reliable); SalesEnabled = true; }
+                catch (Exception e) { Logger.LogWarning($"Other players' sales aren't shown: {e.Message}"); }
+            }
+        }
         if (Config.Bind("Sync", "Achievements", true, "Share Steam achievements: when anyone gets one, everyone playing gets it too (and rake-hit progress adds up).").Value)
         {
             if (!compat.Ok(Compat.AchievementsFeature)) Logger.LogWarning("Achievements aren't shared (game changed).");
@@ -430,7 +440,7 @@ public class Plugin : BasePlugin
                        $"economy sync {(EconomyEnabled ? "on" : "off")}, unlock sync {(UnlocksEnabled ? "on" : "off")}");
     }
 
-    internal const string Version = "0.18.9";
+    internal const string Version = "0.19.0";
 
     /// <summary>The game's code and Unity's (the interop assemblies), as opposed to .NET, BepInEx and Harmony.</summary>
     internal static bool IsGameAssembly(System.Reflection.Assembly a)
@@ -471,6 +481,7 @@ internal static class PlayerUpdatePatch
     private static bool _noPauseFailed;
     private static bool _pingsFailed;
     private static bool _grenadesFailed;
+    private static bool _salesFailed;
     private static bool _background;
 
     [HarmonyPostfix, HarmonyPatch(typeof(PlayerCharacter), "Update")]
@@ -693,6 +704,12 @@ internal static class PlayerUpdatePatch
                 try { GrenadeFx.Tick(); }
                 catch (Exception e) { _grenadesFailed = true; GrenadeFx.Clear(); Plugin.Logger.LogError($"Other players' grenades stopped: {e}"); }
                 Perf.Mark("Grenades");
+            }
+            if (Plugin.SalesEnabled && !_salesFailed)
+            {
+                try { SaleFx.Tick(); }
+                catch (Exception e) { _salesFailed = true; SaleFx.Clear(); Plugin.Logger.LogError($"Other players' sales stopped: {e}"); }
+                Perf.Mark("Sales");
             }
 
             if (Hud.Enabled && Stats.Enabled)

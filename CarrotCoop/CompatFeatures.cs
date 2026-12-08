@@ -9,7 +9,7 @@ internal static partial class Compat
                           FieldsFeature = "Fields", WorldPartsFeature = "WorldParts", RobotCarryFeature = "RobotCarry",
                           MapFeature = "Map", SocialFeature = "Social", TutorialFeature = "Tutorial",
                           LooseFeature = "LooseCarrots", AchievementsFeature = "Achievements", ReplantFeature = "Replant",
-                          GrenadesFeature = "Grenades";
+                          GrenadesFeature = "Grenades", SalesFeature = "Sales";
 
     /// <summary>Which feature a (top-level) class of the mod belongs to.</summary>
     internal static string FeatureOfClass(string name) => name switch
@@ -35,6 +35,7 @@ internal static partial class Compat
         "Achievements" or "AchievementPatches" => AchievementsFeature,
         "Replant" or "ReplantPatches" => ReplantFeature,
         "GrenadeFx" or "GrenadeFxPatches" => GrenadesFeature,
+        "SaleFx" or "SaleFxPatch" => SalesFeature,
         _ => Core,
     };
 }

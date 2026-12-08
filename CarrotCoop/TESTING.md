@@ -179,6 +179,10 @@ start from: their own save is put back automatically next time they start the ga
       its trail and hears and sees it go off where it landed. Log: "Grenades: showing another player's shot."
 - [ ] A collector robot vacuums loose carrots near a joiner: on the joiner's screen they fly into the robot.
       Joiner's log: "Loose carrots: showing a robot collecting the host's way."
+- [ ] One player sells carrots (or a box) at a sell point: the other sees the carrots fly into it.
+      Log: "Sale animation: showing another player's sale."
+- [ ] One player half-pulls a few carrots and walks away: on the other's screen they stay half out (no sinking back).
+- [ ] An explosive carrot goes off near one player while the other watches from a distance: the other sees and hears it.
 
 ## After the session
 

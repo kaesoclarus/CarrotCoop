@@ -23,7 +23,10 @@ internal static unsafe class Pulls
     private const float Ours = 0.015f;    // closer than this to what another player set: their pulling, not ours
     private const float Floor = 0.02f;    // others never take a carrot below this
 
-    private static readonly Dictionary<(int Key, int Id), float> Sent = new();     // what we last said about our pulls
+    private const double Refresh = 3;     // a carrot we left half pulled: say so again this often (others forget after 10 s)
+
+    private sealed class Ours_ { public float Left; public double T; public Vector2Int Chunk; }
+    private static readonly Dictionary<(int Key, int Id), Ours_> Sent = new();    // what we last said about our pulls
     private static readonly Dictionary<(int Key, int Id), float> Applied = new();  // what we set from others' pulls
     private static readonly Dictionary<int, List<PullRec>> Incoming = new();
     private static readonly HashSet<(int, int)> Seen = new();
@@ -94,15 +97,25 @@ internal static unsafe class Pulls
                     if (Applied.TryGetValue(k, out var theirs) && Math.Abs(theirs - left) < Ours) continue; // not ours
                     Applied.Remove(k);
                     Seen.Add(k);
-                    if (Sent.TryGetValue(k, out var last) && Math.Abs(last - left) < Step) continue;
-                    Sent[k] = left;
-                    (outgoing ??= new List<PullRec>()).Add(new PullRec { Id = id, ChunkX = (short)coord.x, ChunkY = (short)coord.y, Left = left });
+                    Report(k, coord, left, ref outgoing);
                 }
             }
-            // Ones we were pulling that are whole again (let go and healed) or gone (pulled out: harvest sync says so).
+            // Ones we were pulling and no longer see near us: still half out where we left them (walked away: keep
+            // telling the others, or they'd see it sink back), whole again (let go and healed) or gone (pulled out:
+            // harvest sync says so).
             List<(int, int)> done = null;
-            foreach (var k in Sent.Keys)
-                if (k.Key == key && !Seen.Contains(k)) (done ??= new List<(int, int)>()).Add(k);
+            List<((int, int) K, Vector2Int C, float Left)> away = null;
+            foreach (var (k, o) in Sent)
+            {
+                if (k.Key != key || Seen.Contains(k)) continue;
+                if (Math.Abs(o.Chunk.x - center.x) > 1 || Math.Abs(o.Chunk.y - center.y) > 1)
+                {
+                    float l = LeftOf(m, o.Chunk, k.Item2);
+                    if (l > 0 && l < 0.999f) { (away ??= new()).Add((k, o.Chunk, l)); continue; }
+                }
+                (done ??= new List<(int, int)>()).Add(k);
+            }
+            if (away != null) foreach (var (k, c, l) in away) Report(k, c, l, ref outgoing);
             if (done != null)
                 foreach (var k in done)
                 {
@@ -112,6 +125,25 @@ internal static unsafe class Pulls
             if (outgoing == null) continue;
             foreach (var p in PullWire.Encode(key, outgoing)) Plugin.Reliable.Send(MsgType.PullProgress, p);
         }
+    }
+
+    private static void Report((int Key, int Id) k, Vector2Int coord, float left, ref List<PullRec> outgoing)
+    {
+        double now = Peer.Now;
+        if (Sent.TryGetValue(k, out var last) && Math.Abs(last.Left - left) < Step && now - last.T < Refresh) return;
+        Sent[k] = new Ours_ { Left = left, T = now, Chunk = coord };
+        (outgoing ??= new List<PullRec>()).Add(new PullRec { Id = k.Id, ChunkX = (short)coord.x, ChunkY = (short)coord.y, Left = left });
+    }
+
+    /// <summary>How much this planted carrot has left (0..1), or -1 if it isn't there (pulled out, or not loaded).</summary>
+    private static float LeftOf(CarrotManagerBurst m, Vector2Int coord, int id)
+    {
+        if (!m._chunks.TryGetValue(coord, out Chunk chunk) || chunk == null) return -1;
+        int idx = HarvestSync.IndexOfId(chunk, id);
+        if (idx < 0) return -1;
+        HarvestSync.Healths(chunk, out float* h, out float* max, out int n);
+        if (idx >= n || max[idx] <= 0) return -1;
+        return h[idx] / max[idx];
     }
 
     // Carrots another player is pulling, as shown here: eased towards their latest value every frame (updates come

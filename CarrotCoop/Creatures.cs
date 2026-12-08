@@ -305,7 +305,7 @@ internal static class Creatures
         {
             if (c.Gone || (c.Exists && IsOver(c)) || Removed(c)) { (vanished ??= new()).Add(c); continue; }
             if (!c.Exists) continue; // put away: asleep, or someone else runs it
-            if (c.X != null) c.Armed = c.X._isArmed;
+            if (c.X != null) c.Armed = c.X._isArmed || c.X._hasExploded; // going off clears "armed" a frame before it is destroyed
             var pos = c.Body.transform.position;
             c.LastSeen = pos;
             float hp = HealthOf(c);
@@ -616,17 +616,36 @@ internal static class Creatures
         }
         if (!All.TryGetValue(m.Id, out var c)) return;
         Untrack(c);
-        if (!c.Exists) { MarkRemoved(c); Log($"Creatures: {c.Kind} {(m.Value == 1 ? "exploded" : "is gone")} for another player."); return; }
+        if (!c.Exists)
+        {
+            // Not out here (too far for the game to bring it out), but it may well be in sight: the bang still shows.
+            if (m.Value == 1 && c.Kind == CreatureKind.Explosive) BangFar(new Vector3(m.X, m.Y, m.Z));
+            MarkRemoved(c);
+            Log($"Creatures: {c.Kind} {(m.Value == 1 ? "exploded" : "is gone")} for another player.");
+            return;
+        }
         if (m.Value == 1 && c.X != null)
         {
             // The bang, and it throws us about if we're close, as alone (the game checks the distance, and we drop
             // carrots as alone). What it digs up happened in the other game.
             var at = new Vector3(m.X, m.Y, m.Z);
-            try { Game.World.PlayExplosionVfx(at, c.X._explosionRadius); } catch { } // the game's bang: effect and sound
+            try { _blastRadius = c.X._explosionRadius; } catch { }
+            try { Game.World.PlayExplosionVfx(at, _blastRadius); } catch { } // the game's bang: effect and sound
             try { c.X.PushPlayer(at); } catch (Exception e) { Log($"Creatures: couldn't throw you about ({e.Message})."); }
         }
         MarkRemoved(c);
         Log($"Creatures: {c.Kind} {(m.Value == 1 ? "exploded" : "is gone")} for another player.");
+    }
+
+    private static float _blastRadius = 6f; // an explosive carrot's, once we've seen one
+
+    private static void BangFar(Vector3 at)
+    {
+        var cam = Camera.main;
+        if (cam != null && (cam.transform.position - at).sqrMagnitude > 300f * 300f) return;
+        foreach (var o in All.Values)
+            if (o.X != null && Alive(o.X)) { try { _blastRadius = o.X._explosionRadius; } catch { } break; }
+        try { Game.World.PlayExplosionVfx(at, _blastRadius); } catch { }
     }
 
     // ---- Catching one another player runs ------------------------------------------------------------
