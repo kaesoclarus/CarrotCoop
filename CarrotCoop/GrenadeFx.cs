@@ -8,7 +8,7 @@ using Object = UnityEngine.Object;
 namespace CarrotCoop;
 
 /// <summary>
-/// Other players' grenades, seen and heard. Each game only runs its own player's grenade launcher, so a teammate's
+/// Other players' grenades (and air strike bombs), seen and heard. Each game only runs its own player's grenade launcher, so a teammate's
 /// shots were invisible: carrots just flew up out of nowhere. Now every grenade our launcher fires (cluster ones too)
 /// is sent with where it starts and how fast it goes, and where it goes off. The other games fly a look-only copy of
 /// the game's own grenade (trail and all, no collisions, no damage) along the same arc and play the game's own
@@ -24,14 +24,15 @@ internal static class GrenadeFx
     {
         public GameObject Go;
         public Vector3 P, V, G;
-        public float Drag, Age;
+        public float Drag, Age, Life = MaxLife;
     }
 
     private static readonly Dictionary<IntPtr, uint> Ours = new();               // our flying grenades -> shot id
     private static readonly Dictionary<(uint Who, uint Id), Copy> Copies = new(); // others' grenades flying here
     private static uint _nextId;
-    private static GrenadeProjectile _prefab;
-    private static bool _noPrefab, _loggedShow, _loggedSend;
+    private static readonly GrenadeProjectile[] Prefabs = new GrenadeProjectile[2]; // grenade, air strike bomb
+    private static double _lookAgainAt;
+    private static bool _loggedShow, _loggedSend, _loggedNoPrefab;
 
     public static void Register(ReliableChannel ch) => ch.On(MsgType.GrenadeShot, p => { try { OnShot(p); } catch (Exception e) { Plugin.Logger.LogWarning($"Grenades: {e.Message}"); } });
 
@@ -39,7 +40,8 @@ internal static class GrenadeFx
 
     // ---- Our grenades ----------------------------------------------------------------------------------
 
-    internal static void NoteLaunch(GrenadeProjectile g, Vector3 velocity, bool cluster)
+    /// <param name="bomb">dropped by an air strike (the game's bomb, not a grenade)</param>
+    internal static void NoteLaunch(GrenadeProjectile g, Vector3 velocity, bool cluster, bool bomb)
     {
         if (!Sharing || g == null) return;
         uint id = ++_nextId;
@@ -56,7 +58,7 @@ internal static class GrenadeFx
         Head(b, Launched, id);
         Put(b, 9, at);
         Put(b, 21, velocity);
-        b[33] = (byte)(cluster ? 1 : 0);
+        b[33] = (byte)((cluster ? 1 : 0) | (bomb ? 2 : 0));
         BitConverter.TryWriteBytes(b.AsSpan(34), 0f);
         Plugin.Reliable.Send(MsgType.GrenadeShot, b);
         if (!_loggedSend) { _loggedSend = true; Plugin.Logger.LogInfo("Grenades: showing ours to the other players."); }
@@ -115,9 +117,10 @@ internal static class GrenadeFx
             {
                 var at = Get(p, 9);
                 var v = Get(p, 21);
+                bool bomb = (p[33] & 2) != 0;
                 if (!float.IsFinite(at.x + at.y + at.z + v.x + v.y + v.z) || !Near(at)) return;
                 if (Copies.Remove(key, out var old)) Drop(old);
-                var c = Spawn(at, v);
+                var c = Spawn(at, v, bomb);
                 if (c != null) Copies[key] = c;
                 break;
             }
@@ -146,24 +149,35 @@ internal static class GrenadeFx
         return cam == null || (cam.transform.position - at).sqrMagnitude < MaxDistance * MaxDistance;
     }
 
-    private static GrenadeProjectile Prefab()
+    private static bool Alive(GrenadeProjectile g) => g != null && !g.WasCollected && g;
+
+    /// <summary>The game's own grenade (or air strike bomb), from the tool that fires it.</summary>
+    private static GrenadeProjectile Prefab(bool bomb)
     {
-        if (_prefab != null && !_prefab.WasCollected && _prefab) return _prefab;
-        if (_noPrefab) return null;
-        foreach (var l in Resources.FindObjectsOfTypeAll<GrenadeLauncher>())
+        int k = bomb ? 1 : 0;
+        if (Alive(Prefabs[k])) return Prefabs[k];
+        if (Peer.Now < _lookAgainAt) return null;
+        try
         {
-            GrenadeProjectile pf = null;
-            try { pf = l != null ? l._projectilePrefab : null; } catch { }
-            if (pf != null) { _prefab = pf; return pf; }
+            foreach (var l in Resources.FindObjectsOfTypeAll<GrenadeLauncher>())
+                if (l != null && Alive(l._projectilePrefab)) { Prefabs[0] = l._projectilePrefab; break; }
+            foreach (var a in Resources.FindObjectsOfTypeAll<AirStrike>())
+                if (a != null && Alive(a._bombPrefab)) { Prefabs[1] = a._bombPrefab; break; }
         }
-        _noPrefab = true;
-        Plugin.Logger.LogWarning("Grenades: couldn't find the game's grenade, other players' shots show only their explosions.");
+        catch (Exception e) { Plugin.Logger.LogWarning($"Grenades: looking for the game's grenade: {e.Message}"); }
+        if (Alive(Prefabs[k])) return Prefabs[k];
+        _lookAgainAt = Peer.Now + 10;
+        if (!_loggedNoPrefab)
+        {
+            _loggedNoPrefab = true;
+            Plugin.Logger.LogInfo($"Grenades: no {(bomb ? "air strike bomb" : "grenade")} to copy here yet; other players' shots show only their explosions for now.");
+        }
         return null;
     }
 
-    private static Copy Spawn(Vector3 at, Vector3 v)
+    private static Copy Spawn(Vector3 at, Vector3 v, bool bomb)
     {
-        var pf = Prefab();
+        var pf = Prefab(bomb);
         if (pf == null) return null;
         var go = Object.Instantiate(pf.gameObject, at, v.sqrMagnitude > 0.01f ? Quaternion.LookRotation(v) : Quaternion.identity);
         go.name = "CarrotCoop grenade (other player)";
@@ -171,7 +185,11 @@ internal static class GrenadeFx
         try
         {
             var gp = go.GetComponent<GrenadeProjectile>();
-            if (gp != null) Object.DestroyImmediate(gp); // a picture only: no blast, no damage, no rocket jump
+            if (gp != null)
+            {
+                try { if (gp._maximumLifetime > 0.1f) c.Life = Math.Min(MaxLife, gp._maximumLifetime + 0.5f); } catch { }
+                Object.DestroyImmediate(gp);
+            } // a picture only: no blast, no damage, no rocket jump
             foreach (var col in go.GetComponentsInChildren<Collider>(true)) col.enabled = false;
             var rb = go.GetComponent<Rigidbody>();
             if (rb != null)
@@ -209,7 +227,7 @@ internal static class GrenadeFx
         foreach (var (k, c) in Copies)
         {
             c.Age += dt;
-            if (c.Age > MaxLife || c.Go == null || c.Go.WasCollected || !c.Go) { (done ??= new()).Add(k); continue; }
+            if (c.Age > c.Life || c.Go == null || c.Go.WasCollected || !c.Go) { (done ??= new()).Add(k); continue; }
             c.V += c.G * dt;
             if (c.Drag > 0) c.V *= 1f / (1f + c.Drag * dt);
             c.P += c.V * dt;
@@ -226,8 +244,8 @@ internal static class GrenadeFx
         foreach (var c in Copies.Values) Drop(c);
         Copies.Clear();
         Ours.Clear();
-        _prefab = null;
-        _noPrefab = false;
+        Prefabs[0] = Prefabs[1] = null;
+        _lookAgainAt = 0;
     }
 }
 
@@ -235,9 +253,9 @@ internal static class GrenadeFx
 internal static class GrenadeFxPatches
 {
     [HarmonyPostfix, HarmonyPatch(typeof(GrenadeProjectile), nameof(GrenadeProjectile.Launch))]
-    private static void AfterLaunch(GrenadeProjectile __instance, Vector3 velocity, bool isCluster)
+    private static void AfterLaunch(GrenadeProjectile __instance, Vector3 velocity, Tool pickupTool, bool isCluster)
     {
-        try { GrenadeFx.NoteLaunch(__instance, velocity, isCluster); } catch { }
+        try { GrenadeFx.NoteLaunch(__instance, velocity, isCluster, pickupTool != null && pickupTool.TryCast<AirStrike>() != null); } catch { }
     }
 
     [HarmonyPrefix, HarmonyPatch(typeof(GrenadeProjectile), "Explode", typeof(Vector3), typeof(Vector3))]
