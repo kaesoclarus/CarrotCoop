@@ -17,6 +17,7 @@ internal static partial class LooseCarrots
 {
     private const double TakenMemory = 2.0;
     private const float PickRadius = 2.5f;
+    private const float PickRadiusFar = 10f; // the game reports some only where they lay; a long vacuum reaches this far
 
     private struct Pose { public Vector3 P; public Quaternion Q; public float S; public int Field; public double T; }
 
@@ -29,7 +30,8 @@ internal static partial class LooseCarrots
     {
         List<int> mine = null;
         for (int i = 0; i < ids.Count; i++)
-            if (PullFx.PickedHere(where[i], PickRadius)) (mine ??= new List<int>()).Add(ids[i]);
+            if (PullFx.PickedHere(where[i], PickRadius) || (PullFx.PickedHere(where[i], PickRadiusFar) && RobotAt(where[i]) == 0))
+                (mine ??= new List<int>()).Add(ids[i]);
         if (mine == null) return;
         foreach (var p in LooseWire.EncodeTakenBy(key, Plugin.Net.LocalSession, mine)) Channel.Send(MsgType.LooseTakenBy, p);
     }
@@ -159,19 +161,10 @@ internal static partial class LooseCarrots
     private static void SendTakenByRobot(int key, List<int> ids, List<Vector3> where)
     {
         if (RobotWork.Count == 0 || ids.Count == 0) return;
-        double now = Peer.Now;
         Dictionary<int, List<int>> by = null;
         for (int i = 0; i < ids.Count && i < where.Count; i++)
         {
-            var p = where[i];
-            int best = 0;
-            float bestD = float.MaxValue;
-            foreach (var (rid, w) in RobotWork)
-            {
-                if (now - w.T > RobotMemory) continue;
-                float dx = w.At.x - p.x, dz = w.At.z - p.z, d = dx * dx + dz * dz, reach = w.Radius + RobotReachSlack;
-                if (d <= reach * reach && Math.Abs(w.At.y - p.y) < 4f && d < bestD) { best = rid; bestD = d; }
-            }
+            int best = RobotAt(where[i]);
             if (best == 0) continue;
             by ??= new Dictionary<int, List<int>>();
             if (!by.TryGetValue(best, out var list)) by[best] = list = new List<int>();
@@ -180,6 +173,22 @@ internal static partial class LooseCarrots
         if (by == null) return;
         foreach (var (rid, list) in by)
             foreach (var packet in LooseWire.EncodeTakenBy(key, unchecked((uint)rid), list)) Channel.Send(MsgType.LooseTakenByRobot, packet);
+    }
+
+    /// <summary>Host: the collector robot vacuuming at this spot just now (0: none).</summary>
+    private static int RobotAt(Vector3 p)
+    {
+        if (RobotWork.Count == 0) return 0;
+        double now = Peer.Now;
+        int best = 0;
+        float bestD = float.MaxValue;
+        foreach (var (rid, w) in RobotWork)
+        {
+            if (now - w.T > RobotMemory) continue;
+            float dx = w.At.x - p.x, dz = w.At.z - p.z, d = dx * dx + dz * dz, reach = w.Radius + RobotReachSlack;
+            if (d <= reach * reach && Math.Abs(w.At.y - p.y) < 4f && d < bestD) { best = rid; bestD = d; }
+        }
+        return best;
     }
 
     private static void OnTakenByRobot(byte[] p)

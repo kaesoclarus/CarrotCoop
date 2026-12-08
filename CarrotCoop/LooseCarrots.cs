@@ -293,7 +293,11 @@ internal static partial class LooseCarrots
             {
                 // Collected here (its pickup animation is still playing): say so now, not once it's finished, so the
                 // others' copies go sooner and nobody else grabs it meanwhile.
-                if (s.Shared.ContainsKey(id) && !s.Withdraw.ContainsKey(id)) Gone.Add(id);
+                if (s.Shared.ContainsKey(id) && !s.Withdraw.ContainsKey(id))
+                {
+                    s.Moving[id] = c; // so it's reported where it was caught (a vacuum pulls it far from where it lay)
+                    Gone.Add(id);
+                }
                 continue;
             }
             if (s.Withdraw.ContainsKey(id)) continue;
