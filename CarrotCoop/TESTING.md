@@ -175,6 +175,10 @@ start from: their own save is put back automatically next time they start the ga
       carrot(s) you carried here last time"). If the host started a new game in between, they don't.
 - [ ] Optional: joiner opens F9 and switches *"Next launch"* to *"keep this world as your save"*, quits and restarts:
       the co-op world is now their save, and `your-old-World-<date>.bin` is next to it in the save folder.
+- [ ] One player fires the grenade launcher (and a cluster shot if unlocked): the other sees each grenade fly with
+      its trail and hears and sees it go off where it landed. Log: "Grenades: showing another player's shot."
+- [ ] A collector robot vacuums loose carrots near a joiner: on the joiner's screen they fly into the robot.
+      Joiner's log: "Loose carrots: showing a robot collecting the host's way."
 
 ## After the session
 

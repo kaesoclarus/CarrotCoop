@@ -40,6 +40,7 @@ public class Plugin : BasePlugin
     internal static bool ReplantEnabled;
     internal static bool NoPauseEnabled;
     internal static bool PingsEnabled;
+    internal static bool GrenadesEnabled;
 
     public override void Load()
     {
@@ -240,6 +241,8 @@ public class Plugin : BasePlugin
             {
                 try { LooseCarrots.Register(Reliable); LooseEnabled = true; }
                 catch (Exception e) { Logger.LogError($"Loose carrot sharing disabled: {e.Message}"); }
+                try { harmony.PatchAll(typeof(RobotCollectPatch)); }
+                catch (Exception e) { Logger.LogWarning($"Robots collecting carrots won't show for other players: {e.Message}"); }
             }
         }
         if (Config.Bind("Sync", "Economy", true, "Share coins, keys, mandragoras and upgrade levels (team wallet).").Value)
@@ -345,6 +348,15 @@ public class Plugin : BasePlugin
                 catch (Exception e) { Logger.LogWarning($"The replant lever isn't shared: {e.Message}"); }
             }
         }
+        if (Config.Bind("Sync", "Grenades", true, "Show other players' grenades flying and going off (a picture only: what a blast does to carrots is shared anyway).").Value)
+        {
+            if (!compat.Ok(Compat.GrenadesFeature)) Logger.LogWarning("Other players' grenades aren't shown (game changed).");
+            else
+            {
+                try { harmony.PatchAll(typeof(GrenadeFxPatches)); GrenadeFx.Register(Reliable); GrenadesEnabled = true; }
+                catch (Exception e) { Logger.LogWarning($"Other players' grenades aren't shown: {e.Message}"); }
+            }
+        }
         if (Config.Bind("Sync", "Achievements", true, "Share Steam achievements: when anyone gets one, everyone playing gets it too (and rake-hit progress adds up).").Value)
         {
             if (!compat.Ok(Compat.AchievementsFeature)) Logger.LogWarning("Achievements aren't shared (game changed).");
@@ -418,7 +430,7 @@ public class Plugin : BasePlugin
                        $"economy sync {(EconomyEnabled ? "on" : "off")}, unlock sync {(UnlocksEnabled ? "on" : "off")}");
     }
 
-    internal const string Version = "0.18.6";
+    internal const string Version = "0.18.7";
 
     /// <summary>The game's code and Unity's (the interop assemblies), as opposed to .NET, BepInEx and Harmony.</summary>
     internal static bool IsGameAssembly(System.Reflection.Assembly a)
@@ -458,6 +470,7 @@ internal static class PlayerUpdatePatch
     private static bool _socialFailed;
     private static bool _noPauseFailed;
     private static bool _pingsFailed;
+    private static bool _grenadesFailed;
     private static bool _background;
 
     [HarmonyPostfix, HarmonyPatch(typeof(PlayerCharacter), "Update")]
@@ -674,6 +687,12 @@ internal static class PlayerUpdatePatch
                 try { Pings.Tick(); }
                 catch (Exception e) { _pingsFailed = true; Plugin.Logger.LogError($"Ping markers stopped: {e}"); }
                 Perf.Mark("Pings");
+            }
+            if (Plugin.GrenadesEnabled && !_grenadesFailed)
+            {
+                try { GrenadeFx.Tick(); }
+                catch (Exception e) { _grenadesFailed = true; GrenadeFx.Clear(); Plugin.Logger.LogError($"Other players' grenades stopped: {e}"); }
+                Perf.Mark("Grenades");
             }
 
             if (Hud.Enabled && Stats.Enabled)

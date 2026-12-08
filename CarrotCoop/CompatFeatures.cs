@@ -8,7 +8,8 @@ internal static partial class Compat
                           BoxesFeature = "Boxes", NoPauseFeature = "NoPause", CreaturesFeature = "Creatures",
                           FieldsFeature = "Fields", WorldPartsFeature = "WorldParts", RobotCarryFeature = "RobotCarry",
                           MapFeature = "Map", SocialFeature = "Social", TutorialFeature = "Tutorial",
-                          LooseFeature = "LooseCarrots", AchievementsFeature = "Achievements", ReplantFeature = "Replant";
+                          LooseFeature = "LooseCarrots", AchievementsFeature = "Achievements", ReplantFeature = "Replant",
+                          GrenadesFeature = "Grenades";
 
     /// <summary>Which feature a (top-level) class of the mod belongs to.</summary>
     internal static string FeatureOfClass(string name) => name switch
@@ -30,9 +31,10 @@ internal static partial class Compat
         "Social" or "TextChat" => SocialFeature,
         "NoPause" or "NoPausePatches" => NoPauseFeature,
         "Pings" => PingsFeature,
-        "LooseCarrots" => LooseFeature,
+        "LooseCarrots" or "RobotCollectPatch" => LooseFeature,
         "Achievements" or "AchievementPatches" => AchievementsFeature,
         "Replant" or "ReplantPatches" => ReplantFeature,
+        "GrenadeFx" or "GrenadeFxPatches" => GrenadesFeature,
         _ => Core,
     };
 }
