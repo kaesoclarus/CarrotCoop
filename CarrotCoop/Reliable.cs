@@ -75,6 +75,7 @@ internal enum MsgType : byte
     LooseTakenByRobot = 65, // host -> everyone: which robot collected these loose carrots (so they fly into it)
     GrenadeShot = 66,   // a grenade someone fired, went off or sank (relayed): a picture only
     SaleCarrots = 67,   // carrots someone's sell point flew in (a sale), so everyone sees it (relayed): a picture only
+    RobotLook = 68,     // host -> everyone: how its robots look (animator, face, boxes held, dust, flight, carrots inside)
 }
 
 /// <summary>Wire format for reliable messages and their acknowledgements.</summary>

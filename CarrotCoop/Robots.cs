@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Il2CppInterop.Runtime;
 using QuadrillionCarrots;
@@ -22,7 +22,9 @@ internal static class Robots
 {
     private const double SendInterval = 0.2;
     private const double ScanInterval = 10;
-    private const float FollowSpeed = 8f;      // how quickly a puppet catches up with the host's position
+    private const float FollowSpeed = 8f;      // how quickly a puppet catches up with the host's position (no path yet)
+    private const double ShowBehind = 0.25;    // puppets move along the host's path this far behind: always smooth
+    private const float SnapDistance = 12f;    // farther than this from where it should be: jump (teleported, carried...)
 
     private sealed class Entry
     {
@@ -33,16 +35,16 @@ internal static class Robots
         public bool HasFlags;
         public Vector3 Target;
         public bool Digging;
-        // Wheel animation on puppets (the robot's own code normally drives it).
-        public Material WheelMat;
-        public int WheelProp = -1;             // shader property id, or -1 = scroll the texture offset
-        public bool WheelPropIsSpeed;
-        public float WheelScroll, Speed;
+        public float Speed;                    // how fast the puppet moves (for its wheels, engine sound, dust)
         public Vector3 LastPos;
-        public bool WheelReady;
         public float TargetYaw;
         public bool HasTarget;
+        public readonly List<(double T, Vector3 P, float Yaw)> Path = new(); // the host's last positions, as heard
+        public RobotLooks.Look Look;           // the host's robot's looks (animator, face, boxes...), once heard
+        public double NextMapRefresh;
     }
+
+    private static readonly Dictionary<IntPtr, Entry> ByPtr = new();
 
     private static readonly Dictionary<int, Entry> All = new();
     private static double _nextScan, _nextSend;
@@ -62,6 +64,7 @@ internal static class Robots
         ch.On(MsgType.RobotInteract, p => OnInteract(ch, p));
         ch.On(MsgType.RobotPropeller, p => OnPropeller(ch, p));
         ch.On(MsgType.BeaconPlace, OnBeacon);
+        RobotLooks.Register(ch);
     }
 
     private static void OnInteract(ReliableChannel ch, byte[] p)
@@ -257,6 +260,9 @@ internal static class Robots
         var gone = new List<int>();
         foreach (var (id, e) in All) if (e.Robot == null || e.Robot.WasCollected || !e.Robot) gone.Add(id);
         foreach (var id in gone) All.Remove(id);
+        if (gone.Count > 0) RobotLooks.Clear();
+        ByPtr.Clear();
+        foreach (var e in All.Values) ByPtr[e.Robot.Pointer] = e;
 
         int added = 0;
         foreach (var o in found)
@@ -269,6 +275,7 @@ internal static class Robots
             int id = Hash(key);
             if (All.ContainsKey(id)) continue;
             All[id] = new Entry { Robot = r, Id = id };
+            ByPtr[r.Pointer] = All[id];
             added++;
         }
         if (added > 0) Plugin.Logger.LogInfo($"Robots: tracking {All.Count} (+{added}).");
@@ -299,6 +306,25 @@ internal static class Robots
             Outgoing.Add(new ObjectPose { Id = e.Id, X = p.x, Y = p.y, Z = p.z, Yaw = t.eulerAngles.y, Flags = flags });
         }
         if (Outgoing.Count > 0) Plugin.Net.Broadcast(ObjectPose.Encode(Outgoing));
+        RobotLooks.TickHost(Owned());
+    }
+
+    private static IEnumerable<(int, Robot)> Owned()
+    {
+        foreach (var e in All.Values)
+        {
+            var r = e.Robot;
+            if (r != null && !r.WasCollected && r && (r.IsPurchased || r.IsSleeping)) yield return (e.Id, r);
+        }
+    }
+
+    /// <summary>Joiner: the host's robot looks like this now.</summary>
+    internal static void SetLook(int id, RobotLooks.Look look)
+    {
+        if (!All.TryGetValue(id, out var e) || Find(id) == null) return;
+        if (Plugin.RobotCarryEnabled && RobotCarry.IsMine(id)) { e.Look = look; return; } // in our hands: the game shows it
+        RobotLooks.ApplyNow(e.Robot, look, e.Look);
+        e.Look = look;
     }
 
     // ---- Joiner: switch them off and follow the host ----------------------------------------------
@@ -325,6 +351,9 @@ internal static class Robots
                 e.TargetYaw = p.Yaw;
                 e.Digging = (p.Flags & FDigging) != 0;
                 e.HasTarget = true;
+                if (e.Path.Count > 0 && (e.Path[^1].P - e.Target).sqrMagnitude > SnapDistance * SnapDistance) e.Path.Clear();
+                e.Path.Add((Peer.Now, e.Target, p.Yaw));
+                if (e.Path.Count > 12) e.Path.RemoveAt(0);
                 e.Flags = p.Flags;
                 e.HasFlags = true;
                 SyncState(e, p.Flags);
@@ -332,18 +361,46 @@ internal static class Robots
             }
         }
 
-        // Glide toward the latest known position.
+        // Move along the host's path, a little behind it, so the motion is as smooth as the host's.
         float k = 1f - Mathf.Exp(-FollowSpeed * Time.deltaTime);
+        double show = Peer.Now - ShowBehind;
         foreach (var e in All.Values)
         {
             if (!e.Puppet || !e.HasTarget || e.Robot == null || e.Robot.WasCollected || !e.Robot) continue;
             if (Plugin.RobotCarryEnabled && (RobotCarry.IsMine(e.Id) || e.Robot.IsCarried)) continue; // in our hands
             var t = e.Robot.transform;
-            var pos = Vector3.Lerp(t.position, e.Target, k);
-            var rot = Quaternion.Slerp(t.rotation, Quaternion.Euler(0, e.TargetYaw, 0), k);
+            Vector3 pos;
+            Quaternion rot;
+            if (PathAt(e, show, out var pp, out float yaw))
+            {
+                pos = (t.position - pp).sqrMagnitude > SnapDistance * SnapDistance ? pp : Vector3.Lerp(t.position, pp, 0.6f + 0.4f * k);
+                rot = Quaternion.Slerp(t.rotation, Quaternion.Euler(0, yaw, 0), 0.5f + 0.5f * k);
+            }
+            else
+            {
+                pos = Vector3.Lerp(t.position, e.Target, k);
+                rot = Quaternion.Slerp(t.rotation, Quaternion.Euler(0, e.TargetYaw, 0), k);
+            }
             t.SetPositionAndRotation(pos, rot);
             Animate(e, pos);
         }
+    }
+
+    /// <summary>Where the host's robot was at this time (between the two positions heard around it).</summary>
+    private static bool PathAt(Entry e, double t, out Vector3 pos, out float yaw)
+    {
+        var path = e.Path;
+        pos = default; yaw = 0;
+        if (path.Count < 2) return false;
+        while (path.Count > 2 && path[1].T <= t) path.RemoveAt(0); // keep one before the time shown
+        var a = path[0];
+        if (t <= a.T) { pos = a.P; yaw = a.Yaw; return true; }
+        var b = path[1];
+        double span = b.T - a.T;
+        float f = span > 1e-4 ? (float)Math.Min(1.0, (t - a.T) / span) : 1f;
+        pos = Vector3.Lerp(a.P, b.P, f);
+        yaw = Mathf.LerpAngle(a.Yaw, b.Yaw, f);
+        return true;
     }
 
     // ---- Puppet animation ---------------------------------------------------------------------------
@@ -367,65 +424,15 @@ internal static class Robots
         e.LastPos = pos;
         if (v > 50) v = 0; // a teleport/first fix, not movement
         e.Speed = Mathf.Lerp(e.Speed, v, 1f - Mathf.Exp(-10f * dt));
+        if (e.Look != null) return; // the host's animator values drive it (PuppetFrame)
         try
         {
-            var r = e.Robot;
-            if (!e.WheelReady) SetUpWheels(e);
-            if (e.WheelMat != null)
-            {
-                float scale = r.WheelSpeedScale != 0 ? r.WheelSpeedScale : 1f;
-                if (e.WheelProp >= 0 && e.WheelPropIsSpeed) e.WheelMat.SetFloat(e.WheelProp, e.Speed * scale);
-                else
-                {
-                    e.WheelScroll += e.Speed * scale * dt;
-                    if (e.WheelProp >= 0) e.WheelMat.SetFloat(e.WheelProp, e.WheelScroll);
-                    else e.WheelMat.mainTextureOffset = new Vector2(0, e.WheelScroll);
-                }
-            }
-            var a = r.Animator;
+            var a = e.Robot.Animator;
             if (a != null && HasParam(a, RobotAnimId.IS_DIGGING, AnimatorControllerParameterType.Bool))
                 a.SetBool(RobotAnimId.IS_DIGGING, e.Digging);
         }
-        catch (Exception ex)
-        {
-            e.WheelMat = null;
-            if (_logBudget-- > 0) Plugin.Logger.LogWarning($"Robots: puppet animation off for one robot: {ex.Message}");
-        }
+        catch { }
     }
-
-    /// <summary>Find the wheel material and the shader property that makes the tread move.</summary>
-    private static void SetUpWheels(Entry e)
-    {
-        e.WheelReady = true;
-        e.LastPos = e.Robot.transform.position;
-        var wheels = e.Robot.Wheels;
-        if (wheels == null) return;
-        var mats = wheels.materials; // per-robot instances
-        int i = Mathf.Clamp(e.Robot.WheelMaterialIndex, 0, mats.Length - 1);
-        if (mats.Length == 0) return;
-        var m = mats[i];
-        e.WheelMat = m;
-        var sh = m.shader;
-        var names = new List<string>();
-        int n = sh.GetPropertyCount();
-        for (int k = 0; k < n; k++)
-        {
-            var name = sh.GetPropertyName(k);
-            var type = sh.GetPropertyType(k);
-            names.Add($"{name}:{type}");
-            if (type != UnityEngine.Rendering.ShaderPropertyType.Float && type != UnityEngine.Rendering.ShaderPropertyType.Range) continue;
-            var low = name.ToLowerInvariant();
-            if (low.Contains("scroll") || low.Contains("offset") || low.Contains("pan"))
-            { if (e.WheelProp < 0) { e.WheelProp = sh.GetPropertyNameId(k); e.WheelPropIsSpeed = false; } }
-            else if (low.Contains("speed") && e.WheelProp < 0)
-            { e.WheelProp = sh.GetPropertyNameId(k); e.WheelPropIsSpeed = true; }
-        }
-        if (_wheelLogged++ == 0)
-            Plugin.Logger.LogInfo($"Robots: wheel shader '{sh.name}' properties: {string.Join(", ", names)}; " +
-                                  (e.WheelProp >= 0 ? $"animating {(e.WheelPropIsSpeed ? "speed" : "offset")} property" : "scrolling the texture offset"));
-    }
-
-    private static int _wheelLogged;
 
     /// <summary>Joiner: asleep / angry as the host's robot is (what its name and "pet" prompt show).</summary>
     private static void SyncState(Entry e, byte flags)
@@ -443,11 +450,48 @@ internal static class Robots
         catch (Exception ex) { if (_logBudget-- > 0) Plugin.Logger.LogWarning($"Robots: couldn't copy a robot's mood: {ex.Message}"); }
     }
 
-    /// <summary>Puppet frame: only what the robot's own Update does for looks (face going back after a pet).</summary>
+    /// <summary>
+    /// Puppet frame, instead of the robot's Update: everything that Update does for looks and sound, the way it does
+    /// it, with the speed the puppet is moving at (its navigation is off here): engine sound, wheel treads, dust, cave
+    /// light, map marker, carrots flying into a collector; and the host's animator values, eased in.
+    /// </summary>
     internal static void PuppetFrame(Robot r)
     {
-        try { r.UpdateTemporaryExpression(Time.deltaTime); } catch { }
-        try { r.UpdateCollectorPickupAnimations(Time.deltaTime); } catch { } // carrots flying into it (LooseCarrots.TakenBy)
+        float dt = Time.deltaTime;
+        ByPtr.TryGetValue(r.Pointer, out var e);
+        if (e != null && !e.Puppet) e = null; // in our hands, or not set up yet
+        float speed = e != null ? e.Speed : 0f;
+        bool flying = e?.Look != null && (e.Look.Bits & 4) != 0; // the host's robot is up in the air
+        if (flying)
+            try { var blade = r._propellerBlade; if (blade != null) blade.Rotate(0f, 1750f * dt, 0f, Space.Self); } catch { }
+        if (e?.Look == null) { try { r.UpdateTemporaryExpression(dt); } catch { } } // else the host's face is shown
+        else try { RobotLooks.ApplyFrame(r, e.Look); } catch { }
+        try { r.UpdateRobotAudio(speed); } catch { }
+        try
+        {
+            if (!flying && r._wheelMaterial != null)
+            {
+                var off = r._textureOffset;
+                off.y += speed * r.WheelSpeedScale * dt; // as the game does
+                r._textureOffset = off;
+                r._wheelMaterial.mainTextureOffset = off;
+            }
+        }
+        catch { }
+        try
+        {
+            var dust = r.MovementDust;
+            bool want = speed > 0.3f && !flying;
+            if (dust != null && dust.isPlaying != want) { if (want) dust.Play(); else dust.Stop(); }
+        }
+        catch { }
+        try { r.UpdateCaveLight(dt); } catch { }
+        if (e != null && Peer.Now >= e.NextMapRefresh)
+        {
+            e.NextMapRefresh = Peer.Now + 1;
+            try { r.RefreshMapMarkers(); } catch { }
+        }
+        try { r.UpdateCollectorPickupAnimations(dt); } catch { } // carrots flying into it (LooseCarrots.TakenBy)
     }
 
     private static void MakePuppet(Entry e)
@@ -495,6 +539,9 @@ internal static class RobotPatches
         return false;
     }
 
+
+    // Its LateUpdate places the collector's insides and the propeller flight pose from its navigation agent, which
+    // is off on a puppet; the host's position already includes the flight height.
     [HarmonyLib.HarmonyPrefix, HarmonyLib.HarmonyPatch(typeof(Robot), "LateUpdate")]
     private static bool BeforeLateUpdate() => !Robots.PuppetsHere;
 

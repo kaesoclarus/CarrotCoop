@@ -64,7 +64,7 @@ internal static partial class LooseCarrots
     {
         var k = (s.Key, id);
         double now = Peer.Now;
-        if (!PoseOf(m, s, id, out var pose)) { Takers.Remove(k); RobotTakers.Remove(k); return; }
+        if (!PoseOf(m, s, id, out var pose)) { Takers.Remove(k); if (RobotTakers.Remove(k)) _robotNoPose++; return; }
         pose.T = now;
         if (Takers.Remove(k, out var t)) { if (now - t.T < TakenMemory) FlyPose(m, pose, t.Who); }
         else if (RobotTakers.Remove(k, out var rt)) { if (now - rt.T < TakenMemory) FlyRobot(m, pose, rt.Robot); }
@@ -141,21 +141,29 @@ internal static partial class LooseCarrots
     // carrot it reports as taken near one is said to be that robot's, and each joiner plays the game's own robot pickup
     // animation (Robot.AnimateCollectedCarrot) on its copy. A picture only: what's in the robot comes from the host.
 
-    private const double RobotMemory = 1.0;
-    private const float RobotReachSlack = 1.5f;
+    private const double RobotMemory = 2.0;
+    private const float RobotReachSlack = 2.5f;
     private static readonly Dictionary<int, (Vector3 At, float Radius, double T)> RobotWork = new();
     private static readonly Dictionary<(int Key, int Id), (int Robot, double T)> RobotTakers = new();
-    private static int _robotFlights;
+    private static int _robotAnimErrors, _robotNoId;
+    private static int _robotFlights, _robotCollectCalls, _robotSentIds, _robotHeardIds, _robotNoRobot, _robotTooFar, _robotNoPose;
+
+    private static string RobotStatus() =>
+        _robotCollectCalls + _robotSentIds + _robotHeardIds == 0 ? "" :
+        IsHost ? $"; robots: {_robotCollectCalls} collect calls, {_robotSentIds} carrots shown going into them"
+               : $"; robots: {_robotHeardIds} carrots heard going into them, {_robotFlights} shown, {_robotNoPose} not lying here, {_robotNoRobot} robot not found, {_robotTooFar} too far";
 
     /// <summary>Host, from the patch on the game's robot collect: this robot is collecting around here now.</summary>
     internal static void NoteRobotCollecting(QuadrillionCarrots.AI.Robot r, float radius)
     {
         if (!IsHost || !_wasConnected || r == null) return;
         int id = Robots.IdOf(r);
-        if (id == 0) return;
+        if (id == 0) { if (_robotNoId++ == 0) Plugin.Logger.LogInfo($"Loose carrots: '{r.gameObject.name}' is collecting but isn't a robot we know."); return; }
+        if (_robotCollectCalls == 0) Plugin.Logger.LogInfo($"Loose carrots: '{r.gameObject.name}' is collecting (radius {radius:0.0}); others will see it.");
         Vector3 at;
         try { at = r.CollectorPickupCenter; } catch { at = r.transform.position; }
         RobotWork[id] = (at, radius, Peer.Now);
+        _robotCollectCalls++;
     }
 
     private static void SendTakenByRobot(int key, List<int> ids, List<Vector3> where)
@@ -172,7 +180,10 @@ internal static partial class LooseCarrots
         }
         if (by == null) return;
         foreach (var (rid, list) in by)
+        {
+            _robotSentIds += list.Count;
             foreach (var packet in LooseWire.EncodeTakenBy(key, unchecked((uint)rid), list)) Channel.Send(MsgType.LooseTakenByRobot, packet);
+        }
     }
 
     /// <summary>Host: the collector robot vacuuming at this spot just now (0: none).</summary>
@@ -196,6 +207,7 @@ internal static partial class LooseCarrots
         if (IsHost || !_wasConnected || !LooseWire.TryDecodeTakenBy(p, out int key, out uint robot, out var ids)) return;
         int rid = unchecked((int)robot);
         double now = Peer.Now;
+        _robotHeardIds += ids.Count;
         CarrotManagerBurst m = null;
         foreach (var (k, mm) in HarvestSync.AllManagers) if (k == key) { m = mm; break; }
         foreach (var id in ids)
@@ -216,14 +228,14 @@ internal static partial class LooseCarrots
     {
         if (m == null || m.WasCollected) return;
         var r = Robots.Find(robotId);
-        if (r == null) return;
+        if (r == null) { _robotNoRobot++; return; }
         var cam = Camera.main;
-        if (cam != null && (cam.transform.position - pose.P).sqrMagnitude > 150f * 150f) return;
+        if (cam != null && (cam.transform.position - pose.P).sqrMagnitude > 150f * 150f) { _robotTooFar++; return; }
         var profile = m.SelectedLodProfile;
         if (profile == null) return;
         float sc = pose.S > 0.01f ? pose.S : 1f;
         try { r.AnimateCollectedCarrot(profile, m._terrain, pose.P, pose.Q, Vector3.one * sc); }
-        catch (Exception e) { if (_robotFlights++ < 3) Plugin.Logger.LogWarning($"Loose carrots: robot pickup animation: {e.Message}"); return; }
+        catch (Exception e) { if (_robotAnimErrors++ < 3) Plugin.Logger.LogWarning($"Loose carrots: robot pickup animation: {e.Message}"); return; }
         if (_robotFlights++ == 0) Plugin.Logger.LogInfo("Loose carrots: showing a robot collecting the host's way.");
     }
 }

@@ -20,7 +20,7 @@ internal static partial class Compat
         "Ghost" or "Figure" => Ghost,
         "Hud" or "HudView" or "NameTag" or "StatusPanel" => HudFeature,
         "Invites" or "MenuJoin" or "MenuJoinPatch" or "HostLeave" or "HostLeavePatches" or "HostQuitPatch" or "JoinSpot" or "Stats" => Invites,
-        "Robots" or "RobotPatches" => RobotsFeature,
+        "Robots" or "RobotPatches" or "RobotLooks" => RobotsFeature,
         "Boxes" or "BoxPatches" => BoxesFeature,
         "Creatures" or "CreaturePatches" or "CreatureScreamPatch" => CreaturesFeature,
         "Fields" => FieldsFeature,

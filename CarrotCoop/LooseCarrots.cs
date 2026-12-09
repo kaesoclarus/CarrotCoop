@@ -88,7 +88,7 @@ internal static partial class LooseCarrots
 
     public static string StatusLine() =>
         $"Loose carrots: {_sent} sent, {_placed} laid down from others, {_taken} taken here, {_removed} taken by others, {_refunded} refunded" +
-        (_conflicts > 0 ? $", {_conflicts} taken by two players at once (host decided)" : "");
+        (_conflicts > 0 ? $", {_conflicts} taken by two players at once (host decided)" : "") + RobotStatus();
 
     public static void Register(ReliableChannel ch)
     {

@@ -122,6 +122,9 @@ start from: their own save is put back automatically next time they start the ga
 
 - [ ] On the joiner's screen, the robot moves where it moves in the host's game, its wheels turn, and it digs when
       the host's robot digs. It shouldn't do its own work on the joiner's side.
+- [ ] It looks the same as on the host's screen: moves smoothly (no stutter or sliding), same face, its arms and
+      digging animation match, the boxes it holds / carries on its back show, dust behind it, engine and digging
+      sounds, and a flying robot's propeller spins.
 
 - [ ] The joiner looks at a robot: its name (and price, if not bought) shows as in single player.
 - [ ] The joiner pets a robot: it reacts on both screens. Pet it lots: it gets angry for both.
@@ -179,6 +182,8 @@ start from: their own save is put back automatically next time they start the ga
       its trail and hears and sees it go off where it landed. Log: "Grenades: showing another player's shot."
 - [ ] A collector robot vacuums loose carrots near a joiner: on the joiner's screen they fly into the robot.
       Joiner's log: "Loose carrots: showing a robot collecting the host's way."
+      If not: the host's log should say "'Robot_Collector' is collecting", and the "Loose carrots:" lines on both sides
+      end with robot counts that show where it stops.
 - [ ] One player sells carrots (or a box) at a sell point: the other sees the carrots fly into it.
       Log: "Sale animation: showing another player's sale."
 - [ ] One player half-pulls a few carrots and walks away: on the other's screen they stay half out (no sinking back).
