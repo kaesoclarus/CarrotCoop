@@ -55,10 +55,11 @@ internal sealed unsafe class SteamPeer : Peer
     private ulong _me, _host, _pendingJoin;
     private uint _appId;
     private double _nextInitTry, _nextResolve, _nextPresence, _nextFriendScan;
-    private bool _warnedResolve, _hooked;
+    private bool _warnedResolve;
     private double _nextSessionCheck;
+    private int _closedLogged;
     private readonly Dictionary<ulong, double> _stuckSince = new();
-    private const double StuckAfter = 15;     // a Steam session still setting up after this long is stuck: start over
+    private const double StuckAfter = 45;     // a Steam session still setting up after this long is stuck: start over
     private string _presenceState;
     private List<(ulong, string)> _hostingFriends = new();
     private readonly Dictionary<ulong, string> _names = new();
@@ -135,7 +136,6 @@ internal sealed unsafe class SteamPeer : Peer
 
         delegate* unmanaged[Cdecl]<IntPtr, void> cb = &OnSessionRequest;
         bool hooked = SteamAPI_ISteamNetworkingUtils_SetGlobalConfigValuePtr(_netUtils, ConfigCallbackSessionRequest, (IntPtr)cb);
-        _hooked = hooked;
 
         // Steam's own launch parameters (steam://run/<app>//<args>) are another place a join request can arrive.
         if (Auto && _pendingJoin == 0 && _apps != IntPtr.Zero)
@@ -187,11 +187,10 @@ internal sealed unsafe class SteamPeer : Peer
         {
             _nextFriendScan = now + 3;
             ScanFriends(out var inGame);
-            // Host with room and no session hook: knock on the door of every friend who is playing this game, so their
-            // packets get through. Not with the hook: the hook lets them in when they come, and knocking on a friend
-            // who is about to join us opens a session from both ends at once, which Steam can get stuck on (it then
-            // drops their connection: "Symmetric role resolution ... we are already the server").
-            if (Mode == NetMode.Host && !IsFull && !_hooked)
+            // Host with room: knock on the door of every friend who is playing this game. Sending to them opens our
+            // side of the session, so their packets get through. This is what lets players in: Steam's session
+            // request hook has never been seen to fire (0.19.3 relied on it, and nobody could join).
+            if (Mode == NetMode.Host && !IsFull)
                 foreach (var f in inGame)
                     if (Find(f) == null) SendTo((object)f, Probe);
         }
@@ -312,7 +311,8 @@ internal sealed unsafe class SteamPeer : Peer
     /// Steam keeps one session per player. One that never finishes setting up (both ends opened it at once, or an
     /// earlier try died half-way) makes Steam drop every new attempt from that player. So a session to someone we
     /// haven't heard from that is still setting up after <see cref="StuckAfter"/> s, or that has failed, is closed:
-    /// the next packet starts a clean one. Host: everyone it has a session with but no working link; joiner: the host.
+    /// the next packet starts a clean one. A normal join is set up within a few seconds; 0.19.3 used 15 s and cut
+    /// off joins that were still being set up. Host: everyone it has a session with but no working link; joiner: the host.
     /// </summary>
     private void ClearStuckSessions(double now, ulong? only)
     {
@@ -341,7 +341,7 @@ internal sealed unsafe class SteamPeer : Peer
             if (!failed && now - since < StuckAfter) continue;
             SteamAPI_ISteamNetworkingMessages_CloseSessionWithUser(_msgs, identity);
             _stuckSince.Remove(id);
-            Plugin.Logger.LogInfo($"Steam: the connection with {FriendName(id)} {(failed ? "had failed" : $"was stuck setting up for {now - since:0} s")}; closed it so it can start over.");
+            if (!failed || _closedLogged++ < 5) Plugin.Logger.LogInfo($"Steam: the connection with {FriendName(id)} {(failed ? "had failed" : $"was stuck setting up for {now - since:0} s")}; closed it so it can start over.");
         }
     }
 
