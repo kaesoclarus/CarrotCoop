@@ -55,7 +55,10 @@ internal sealed unsafe class SteamPeer : Peer
     private ulong _me, _host, _pendingJoin;
     private uint _appId;
     private double _nextInitTry, _nextResolve, _nextPresence, _nextFriendScan;
-    private bool _warnedResolve;
+    private bool _warnedResolve, _hooked;
+    private double _nextSessionCheck;
+    private readonly Dictionary<ulong, double> _stuckSince = new();
+    private const double StuckAfter = 15;     // a Steam session still setting up after this long is stuck: start over
     private string _presenceState;
     private List<(ulong, string)> _hostingFriends = new();
     private readonly Dictionary<ulong, string> _names = new();
@@ -132,6 +135,7 @@ internal sealed unsafe class SteamPeer : Peer
 
         delegate* unmanaged[Cdecl]<IntPtr, void> cb = &OnSessionRequest;
         bool hooked = SteamAPI_ISteamNetworkingUtils_SetGlobalConfigValuePtr(_netUtils, ConfigCallbackSessionRequest, (IntPtr)cb);
+        _hooked = hooked;
 
         // Steam's own launch parameters (steam://run/<app>//<args>) are another place a join request can arrive.
         if (Auto && _pendingJoin == 0 && _apps != IntPtr.Zero)
@@ -183,12 +187,16 @@ internal sealed unsafe class SteamPeer : Peer
         {
             _nextFriendScan = now + 3;
             ScanFriends(out var inGame);
-            // Host with room: knock on the door of every friend who is playing this game. Sending to them opens our
-            // side of the session, so their packets get through even without the session hook.
-            if (Mode == NetMode.Host && !IsFull)
+            // Host with room and no session hook: knock on the door of every friend who is playing this game, so their
+            // packets get through. Not with the hook: the hook lets them in when they come, and knocking on a friend
+            // who is about to join us opens a session from both ends at once, which Steam can get stuck on (it then
+            // drops their connection: "Symmetric role resolution ... we are already the server").
+            if (Mode == NetMode.Host && !IsFull && !_hooked)
                 foreach (var f in inGame)
                     if (Find(f) == null) SendTo((object)f, Probe);
         }
+
+        if (now >= _nextSessionCheck) { _nextSessionCheck = now + 2; ClearStuckSessions(now, Mode == NetMode.Host ? null : _host); }
 
         UpdatePresence(now);
         Receive();
@@ -294,6 +302,47 @@ internal sealed unsafe class SteamPeer : Peer
         SteamAPI_SteamNetworkingIdentity_SetSteamID64(identity, id);
         fixed (byte* p = data)
             SteamAPI_ISteamNetworkingMessages_SendMessageToUser(_msgs, identity, p, (uint)data.Length, SendUnreliableNoNagleAutoRestart, Channel);
+    }
+
+    // ---- Stuck sessions ----------------------------------------------------------------------------------
+
+    private const int StateConnecting = 1, StateFindingRoute = 2, StateConnected = 3, StateClosedByPeer = 4, StateProblem = 5;
+
+    /// <summary>
+    /// Steam keeps one session per player. One that never finishes setting up (both ends opened it at once, or an
+    /// earlier try died half-way) makes Steam drop every new attempt from that player. So a session to someone we
+    /// haven't heard from that is still setting up after <see cref="StuckAfter"/> s, or that has failed, is closed:
+    /// the next packet starts a clean one. Host: everyone it has a session with but no working link; joiner: the host.
+    /// </summary>
+    private void ClearStuckSessions(double now, ulong? only)
+    {
+        var check = new List<ulong>();
+        if (only is ulong h) { if (h != 0) check.Add(h); }
+        else
+        {
+            ScanFriends(out var inGame);
+            check.AddRange(inGame);
+            foreach (var id in _stuckSince.Keys) if (!check.Contains(id)) check.Add(id);
+        }
+        byte* identity = stackalloc byte[IdentitySize];
+        foreach (var id in check)
+        {
+            var l = Find((object)id);
+            if (l != null && l.LastReceive > 0 && now - l.LastReceive < 5) { _stuckSince.Remove(id); continue; } // working
+            new Span<byte>(identity, IdentitySize).Clear();
+            SteamAPI_SteamNetworkingIdentity_SetSteamID64(identity, id);
+            int state;
+            try { state = SteamAPI_ISteamNetworkingMessages_GetSessionConnectionInfo(_msgs, identity, null, null); }
+            catch { return; }
+            bool failed = state == StateClosedByPeer || state == StateProblem;
+            bool settingUp = state == StateConnecting || state == StateFindingRoute;
+            if (!failed && !settingUp) { _stuckSince.Remove(id); continue; }
+            if (!_stuckSince.TryGetValue(id, out var since)) { _stuckSince[id] = since = now; }
+            if (!failed && now - since < StuckAfter) continue;
+            SteamAPI_ISteamNetworkingMessages_CloseSessionWithUser(_msgs, identity);
+            _stuckSince.Remove(id);
+            Plugin.Logger.LogInfo($"Steam: the connection with {FriendName(id)} {(failed ? "had failed" : $"was stuck setting up for {now - since:0} s")}; closed it so it can start over.");
+        }
     }
 
     // ---- Rich presence: the "Join Game" entry in friends' Steam lists ----------------------------------
@@ -494,6 +543,9 @@ internal sealed unsafe class SteamPeer : Peer
     [DllImport(Lib)] [return: MarshalAs(UnmanagedType.I1)]
     private static extern bool SteamAPI_ISteamNetworkingMessages_AcceptSessionWithUser(IntPtr self, byte* identity);
     [DllImport(Lib)] private static extern void SteamAPI_SteamNetworkingMessage_t_Release(IntPtr message);
+    [DllImport(Lib)] [return: MarshalAs(UnmanagedType.I1)]
+    private static extern bool SteamAPI_ISteamNetworkingMessages_CloseSessionWithUser(IntPtr self, byte* identity);
+    [DllImport(Lib)] private static extern int SteamAPI_ISteamNetworkingMessages_GetSessionConnectionInfo(IntPtr self, byte* identity, byte* info, byte* status);
     [DllImport(Lib)] private static extern void SteamAPI_SteamNetworkingIdentity_SetSteamID64(byte* identity, ulong id);
     [DllImport(Lib)] private static extern ulong SteamAPI_SteamNetworkingIdentity_GetSteamID64(byte* identity);
     [DllImport(Lib)] [return: MarshalAs(UnmanagedType.I1)]
