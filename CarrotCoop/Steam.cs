@@ -56,10 +56,6 @@ internal sealed unsafe class SteamPeer : Peer
     private uint _appId;
     private double _nextInitTry, _nextResolve, _nextPresence, _nextFriendScan;
     private bool _warnedResolve;
-    private double _nextSessionCheck;
-    private int _closedLogged;
-    private readonly Dictionary<ulong, double> _stuckSince = new();
-    private const double StuckAfter = 45;     // a Steam session still setting up after this long is stuck: start over
     private string _presenceState;
     private List<(ulong, string)> _hostingFriends = new();
     private readonly Dictionary<ulong, string> _names = new();
@@ -188,14 +184,11 @@ internal sealed unsafe class SteamPeer : Peer
             _nextFriendScan = now + 3;
             ScanFriends(out var inGame);
             // Host with room: knock on the door of every friend who is playing this game. Sending to them opens our
-            // side of the session, so their packets get through. This is what lets players in: Steam's session
-            // request hook has never been seen to fire (0.19.3 relied on it, and nobody could join).
+            // side of the session, so their packets get through even without the session hook.
             if (Mode == NetMode.Host && !IsFull)
                 foreach (var f in inGame)
                     if (Find(f) == null) SendTo((object)f, Probe);
         }
-
-        if (now >= _nextSessionCheck) { _nextSessionCheck = now + 2; ClearStuckSessions(now, Mode == NetMode.Host ? null : _host); }
 
         UpdatePresence(now);
         Receive();
@@ -301,48 +294,6 @@ internal sealed unsafe class SteamPeer : Peer
         SteamAPI_SteamNetworkingIdentity_SetSteamID64(identity, id);
         fixed (byte* p = data)
             SteamAPI_ISteamNetworkingMessages_SendMessageToUser(_msgs, identity, p, (uint)data.Length, SendUnreliableNoNagleAutoRestart, Channel);
-    }
-
-    // ---- Stuck sessions ----------------------------------------------------------------------------------
-
-    private const int StateConnecting = 1, StateFindingRoute = 2, StateConnected = 3, StateClosedByPeer = 4, StateProblem = 5;
-
-    /// <summary>
-    /// Steam keeps one session per player. One that never finishes setting up (both ends opened it at once, or an
-    /// earlier try died half-way) makes Steam drop every new attempt from that player. So a session to someone we
-    /// haven't heard from that is still setting up after <see cref="StuckAfter"/> s, or that has failed, is closed:
-    /// the next packet starts a clean one. A normal join is set up within a few seconds; 0.19.3 used 15 s and cut
-    /// off joins that were still being set up. Host: everyone it has a session with but no working link; joiner: the host.
-    /// </summary>
-    private void ClearStuckSessions(double now, ulong? only)
-    {
-        var check = new List<ulong>();
-        if (only is ulong h) { if (h != 0) check.Add(h); }
-        else
-        {
-            ScanFriends(out var inGame);
-            check.AddRange(inGame);
-            foreach (var id in _stuckSince.Keys) if (!check.Contains(id)) check.Add(id);
-        }
-        byte* identity = stackalloc byte[IdentitySize];
-        foreach (var id in check)
-        {
-            var l = Find((object)id);
-            if (l != null && l.LastReceive > 0 && now - l.LastReceive < 5) { _stuckSince.Remove(id); continue; } // working
-            new Span<byte>(identity, IdentitySize).Clear();
-            SteamAPI_SteamNetworkingIdentity_SetSteamID64(identity, id);
-            int state;
-            try { state = SteamAPI_ISteamNetworkingMessages_GetSessionConnectionInfo(_msgs, identity, null, null); }
-            catch { return; }
-            bool failed = state == StateClosedByPeer || state == StateProblem;
-            bool settingUp = state == StateConnecting || state == StateFindingRoute;
-            if (!failed && !settingUp) { _stuckSince.Remove(id); continue; }
-            if (!_stuckSince.TryGetValue(id, out var since)) { _stuckSince[id] = since = now; }
-            if (!failed && now - since < StuckAfter) continue;
-            SteamAPI_ISteamNetworkingMessages_CloseSessionWithUser(_msgs, identity);
-            _stuckSince.Remove(id);
-            if (!failed || _closedLogged++ < 5) Plugin.Logger.LogInfo($"Steam: the connection with {FriendName(id)} {(failed ? "had failed" : $"was stuck setting up for {now - since:0} s")}; closed it so it can start over.");
-        }
     }
 
     // ---- Rich presence: the "Join Game" entry in friends' Steam lists ----------------------------------
@@ -543,9 +494,6 @@ internal sealed unsafe class SteamPeer : Peer
     [DllImport(Lib)] [return: MarshalAs(UnmanagedType.I1)]
     private static extern bool SteamAPI_ISteamNetworkingMessages_AcceptSessionWithUser(IntPtr self, byte* identity);
     [DllImport(Lib)] private static extern void SteamAPI_SteamNetworkingMessage_t_Release(IntPtr message);
-    [DllImport(Lib)] [return: MarshalAs(UnmanagedType.I1)]
-    private static extern bool SteamAPI_ISteamNetworkingMessages_CloseSessionWithUser(IntPtr self, byte* identity);
-    [DllImport(Lib)] private static extern int SteamAPI_ISteamNetworkingMessages_GetSessionConnectionInfo(IntPtr self, byte* identity, byte* info, byte* status);
     [DllImport(Lib)] private static extern void SteamAPI_SteamNetworkingIdentity_SetSteamID64(byte* identity, ulong id);
     [DllImport(Lib)] private static extern ulong SteamAPI_SteamNetworkingIdentity_GetSteamID64(byte* identity);
     [DllImport(Lib)] [return: MarshalAs(UnmanagedType.I1)]
