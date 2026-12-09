@@ -20,7 +20,7 @@ internal static class RobotLooks
     internal sealed class Look
     {
         public byte Expression;
-        public byte Bits;          // 1 digging dust, 2 dig sound, 4 flying, 8 taking off
+        public byte Bits;          // 1 digging dust, 2 dig sound, 4 flying, 8 taking off; high 4 bits: box pickups so far
         public ushort Boxes;       // bit 0 the box in its hands, bit 1+ the boxes on its back
         public ushort Carrots;     // carrots in a collector
         public readonly List<(int Hash, float Value)> Params = new();
@@ -29,9 +29,44 @@ internal static class RobotLooks
 
     private sealed class Cache
     {
-        public (int Hash, AnimatorControllerParameterType Type)[] Params;
         public byte[] LastSent;
         public double SentAt;
+    }
+
+    // The game won't hand the mod an animator's parameter list (Il2Cpp interop can't make that array), so these are
+    // the parameters the robot's own code sets (RobotAnimId), by robot type. Asking an animator for one it doesn't
+    // have makes Unity complain every time, so each type only gets its own.
+    private static (int Hash, AnimatorControllerParameterType Type)[] _carrier, _plucker, _collector;
+    private static readonly Dictionary<int, AnimatorControllerParameterType> TypeOfHash = new();
+
+    private static (int, AnimatorControllerParameterType)[] ParamsOf(Robot r)
+    {
+        if (_carrier == null)
+        {
+            const AnimatorControllerParameterType B = AnimatorControllerParameterType.Bool, F = AnimatorControllerParameterType.Float;
+            _carrier = new[] { (RobotAnimId.IS_FIXED, B), (RobotAnimId.IS_SUPPORT_DOWN, B), (RobotAnimId.PICKUP_INDEX, F), (RobotAnimId.LOADING_SPEED, F) };
+            _plucker = new[] { (RobotAnimId.IS_FIXED, B), (RobotAnimId.IS_DIGGING, B), (RobotAnimId.DIG_SPEED, F) };
+            _collector = new[] { (RobotAnimId.IS_FIXED, B) };
+            foreach (var list in new[] { _carrier, _plucker, _collector }) foreach (var (h, t) in list) TypeOfHash[h] = t;
+        }
+        return r.Type switch { RobotType.Carrier => _carrier, RobotType.Plucker => _plucker, _ => _collector };
+    }
+
+    // ---- Host: box pickups (a trigger, gone by the time we look, so caught as the game sets it) -----------------
+
+    private static readonly Dictionary<IntPtr, (int Count, bool Was)> Pickups = new();
+
+    /// <summary>Host, after each step of a robot's box pickup: did that step start the pickup animation?</summary>
+    internal static void AfterPickupStep(Robot r)
+    {
+        if (r == null || Plugin.Net.Mode != NetMode.Host) return;
+        var a = r.Animator;
+        if (a == null || !a.isActiveAndEnabled) return;
+        bool on = a.GetBool(RobotAnimId.PICKUP);
+        Pickups.TryGetValue(r.Pointer, out var p);
+        if (on && !p.Was) p.Count++;
+        p.Was = on;
+        Pickups[r.Pointer] = p;
     }
 
     private static readonly Dictionary<int, Cache> Host = new();
@@ -81,19 +116,6 @@ internal static class RobotLooks
         return true;
     }
 
-    private static Cache CacheOf(int id, Animator a)
-    {
-        if (!Host.TryGetValue(id, out var c)) Host[id] = c = new Cache();
-        if (c.Params == null && a != null)
-        {
-            var list = new List<(int, AnimatorControllerParameterType)>();
-            foreach (var p in a.parameters)
-                if (p.type != AnimatorControllerParameterType.Trigger) list.Add((p.nameHash, p.type));
-            c.Params = list.ToArray();
-        }
-        return c;
-    }
-
     private static byte[] Encode(int id, Robot r)
     {
         if (r == null || r.WasCollected || !r || !r.gameObject.activeInHierarchy) return null;
@@ -106,6 +128,7 @@ internal static class RobotLooks
         try { if (r.DigVfx != null && r.DigVfx.isPlaying) bits |= 1; } catch { }
         try { if (r._digPlaying) bits |= 2; } catch { }
         try { if (r._propellerFlying) bits |= 4; if (r._takingOff) bits |= 8; } catch { }
+        if (Pickups.TryGetValue(r.Pointer, out var pk)) bits |= (byte)((pk.Count & 15) << 4);
         w.Add(bits);
         ushort boxes = 0;
         try
@@ -120,19 +143,13 @@ internal static class RobotLooks
         try { carrots = r.CollectedCarrotCount; } catch { }
         w.AddRange(BitConverter.GetBytes((ushort)Math.Clamp(carrots, 0, ushort.MaxValue)));
         var a = r.Animator;
-        var c = CacheOf(id, a);
-        var ps = a != null && a.isActiveAndEnabled ? c.Params : null;
-        int n = ps != null ? Math.Min(ps.Length, 40) : 0;
+        var ps = a != null && a.isActiveAndEnabled ? ParamsOf(r) : null;
+        int n = ps != null ? ps.Length : 0;
         w.Add((byte)n);
         for (int i = 0; i < n; i++)
         {
             var (hash, type) = ps[i];
-            float v = type switch
-            {
-                AnimatorControllerParameterType.Bool => a.GetBool(hash) ? 1f : 0f,
-                AnimatorControllerParameterType.Int => a.GetInteger(hash),
-                _ => a.GetFloat(hash),
-            };
+            float v = type == AnimatorControllerParameterType.Bool ? (a.GetBool(hash) ? 1f : 0f) : a.GetFloat(hash);
             I32(hash);
             F(v);
         }
@@ -194,19 +211,23 @@ internal static class RobotLooks
             if (vfx != null && vfx.isPlaying != dust) { if (dust) vfx.Play(); else vfx.Stop(); }
         }
         catch { }
-        // Bool and int parameters at once; floats are eased every frame (ApplyFrame).
+        // Bools (and which box it reaches for) at once; speeds are eased every frame (ApplyFrame).
         var a = r.Animator;
         if (a == null || !a.isActiveAndEnabled) return;
+        ParamsOf(r);
         foreach (var (hash, v) in look.Params)
         {
             try
             {
-                var type = TypeOf(a, hash);
+                var type = TypeOf(hash);
                 if (type == AnimatorControllerParameterType.Bool) { bool b = v > 0.5f; if (a.GetBool(hash) != b) a.SetBool(hash, b); }
-                else if (type == AnimatorControllerParameterType.Int) { int iv = (int)Math.Round(v); if (a.GetInteger(hash) != iv) a.SetInteger(hash, iv); }
+                else if (hash == RobotAnimId.PICKUP_INDEX) a.SetFloat(hash, v);
             }
             catch { }
         }
+        // The host's robot reached for a box since the last look: the same animation here.
+        if (was != null && (look.Bits >> 4) != (was.Bits >> 4) && r.Type == RobotType.Carrier)
+            try { a.SetTrigger(RobotAnimId.PICKUP); } catch { }
     }
 
     /// <summary>Joiner, every frame: ease float parameters and layer weights towards the host's.</summary>
@@ -217,21 +238,26 @@ internal static class RobotLooks
         if (a == null || !a.isActiveAndEnabled) return;
         float dt = Time.deltaTime;
         foreach (var (hash, v) in look.Params)
-            if (TypeOf(a, hash) == AnimatorControllerParameterType.Float) a.SetFloat(hash, v, 0.12f, dt);
+            if (TypeOf(hash) == AnimatorControllerParameterType.Float && hash != RobotAnimId.PICKUP_INDEX) a.SetFloat(hash, v, 0.12f, dt);
         float k = 1f - Mathf.Exp(-10f * dt);
         for (int i = 0; i < look.Layers.Count && i + 1 < a.layerCount; i++)
             a.SetLayerWeight(i + 1, Mathf.Lerp(a.GetLayerWeight(i + 1), look.Layers[i], k));
     }
 
-    private static readonly Dictionary<(IntPtr, int), AnimatorControllerParameterType> Types = new();
+    /// <summary>A parameter the host sent: its type if it's one we know, else Trigger (left alone).</summary>
+    private static AnimatorControllerParameterType TypeOf(int hash) =>
+        TypeOfHash.TryGetValue(hash, out var t) ? t : AnimatorControllerParameterType.Trigger;
 
-    private static AnimatorControllerParameterType TypeOf(Animator a, int hash)
+    internal static void Clear() { Host.Clear(); Pickups.Clear(); }
+}
+
+[HarmonyLib.HarmonyPatch]
+internal static class RobotLookPatches
+{
+    // Each step of a robot's box pickup (a coroutine): the game fires the pickup animation in one of them.
+    [HarmonyLib.HarmonyPostfix, HarmonyLib.HarmonyPatch(typeof(QuadrillionCarrots.AI.RobotStates.PickupBoxState._PickupRoutine_d__10), "MoveNext")]
+    private static void AfterPickupStep(QuadrillionCarrots.AI.RobotStates.PickupBoxState._PickupRoutine_d__10 __instance)
     {
-        if (Types.TryGetValue((a.Pointer, hash), out var t)) return t;
-        foreach (var p in a.parameters) Types[(a.Pointer, p.nameHash)] = p.type;
-        if (!Types.TryGetValue((a.Pointer, hash), out t)) Types[(a.Pointer, hash)] = t = AnimatorControllerParameterType.Trigger; // not here: leave alone
-        return t;
+        try { RobotLooks.AfterPickupStep(__instance.__4__this?.Context); } catch { }
     }
-
-    internal static void Clear() { Host.Clear(); Types.Clear(); }
 }

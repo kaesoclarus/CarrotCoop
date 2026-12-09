@@ -79,6 +79,9 @@ start from: their own save is put back automatically next time they start the ga
       other's tutorial too.
 
 - [ ] One player buys an upgrade: the other has it too, without paying.
+- [ ] The joiner buys several levels of one upgrade quickly (click, click, click): the host gets every level, and the
+      joiner isn't set back. Then buy that tool's ultimate with a carrot soul: it sticks for both.
+- [ ] If the host ever sets a purchase back, the joiner sees "Refunded ..." and gets the coins / soul back.
 - [ ] One player unlocks something (gate, zone, teleport, tool slot...): it's unlocked in the other game.
 - [ ] (New save) One player unlocks a gate: the other's "unlock a gate" tutorial step is done too.
 - [ ] (New save) The host takes the barn key while the joiner's tutorial is still on an earlier step. When the
@@ -110,10 +113,13 @@ start from: their own save is put back automatically next time they start the ga
       when you're far and brings them back as you come near).
 - [ ] One wakes an explosive carrot far from the other, runs off with it chasing; the other then walks over: it's
       where it got to.
+- [ ] The joiner hits a sleeping mandragora: it wakes and screams, as alone (it used to ignore joiners' hits).
+      Anyone standing close by also gets the scream close-up.
 - [ ] One player wakes a mandragora: the other sees it run. Then the other hits it: it now flees from them.
-- [ ] Catch it: it's gone in the other game too, and only the catcher gets it.
-- [ ] One chases a mandragora; the other runs up and grabs it (the prompt shows): the grabber gets it, nobody else,
-      and it doesn't pop back asleep anywhere first.
+- [ ] Knock it out: everyone sees it fall (sound, sparkle) and it stays lying there.
+- [ ] Either player picks it up (the prompt shows for both): it's gone for everyone, and only the picker gets it.
+- [ ] A running mandragora has no pick-up prompt for anyone (as alone: knock it out first).
+- [ ] Knock one out, walk 150 m away and back, and join late: it's still lying there, not asleep again.
 - [ ] Make an explosive carrot chase you: the other sees it, and sees it explode or die.
 - [ ] Let one explode near the other player (the one it chased stands back): the other hears it, sees it, and gets
       thrown about.

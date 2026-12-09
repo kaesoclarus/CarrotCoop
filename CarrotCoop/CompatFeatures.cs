@@ -15,12 +15,12 @@ internal static partial class Compat
     internal static string FeatureOfClass(string name) => name switch
     {
         "HarvestSync" or "HarvestPatches" or "Pulls" or "PullFx" or "PullFxPatch" => Harvest,
-        "Economy" or "GuestInventory" or "UpgradeGroups" => Economy,
+        "Economy" or "GuestInventory" or "UpgradeGroups" or "UpgradeBuyPatch" => Economy,
         "Unlocks" or "WorldExtras" or "WorldExtrasPatches" => Unlocks,
         "Ghost" or "Figure" => Ghost,
         "Hud" or "HudView" or "NameTag" or "StatusPanel" => HudFeature,
         "Invites" or "MenuJoin" or "MenuJoinPatch" or "HostLeave" or "HostLeavePatches" or "HostQuitPatch" or "JoinSpot" or "Stats" => Invites,
-        "Robots" or "RobotPatches" or "RobotLooks" => RobotsFeature,
+        "Robots" or "RobotPatches" or "RobotLooks" or "RobotLookPatches" => RobotsFeature,
         "Boxes" or "BoxPatches" => BoxesFeature,
         "Creatures" or "CreaturePatches" or "CreatureScreamPatch" => CreaturesFeature,
         "Fields" => FieldsFeature,

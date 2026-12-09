@@ -253,6 +253,8 @@ public class Plugin : BasePlugin
             {
                 Economy.Register(Reliable);
                 EconomyEnabled = true;
+                try { harmony.PatchAll(typeof(UpgradeBuyPatch)); }
+                catch (Exception e) { Logger.LogWarning($"Upgrade refunds off: {e.Message}"); }
                 GuestInventory.Enabled = Config.Bind("Sync", "KeepGuestInventory", true,
                     "When you join someone, keep the carrots (and ultimate charge) you carry in their world for the next time you " +
                     "join them (BepInEx/config/CarrotCoop-guest-inventory.txt). Dropped if they start a new game.").Value;
@@ -295,6 +297,7 @@ public class Plugin : BasePlugin
                 RobotsEnabled = true;
                 try { harmony.PatchAll(typeof(RobotPatches)); Robots.Register(Reliable); }
                 catch (Exception e) { Logger.LogWarning($"Robots can't be used by other players here (game changed?): {e.Message}"); }
+                try { harmony.PatchAll(typeof(RobotLookPatches)); } catch (Exception e) { Logger.LogWarning($"Robots: box pickup animation not shared: {e.Message}"); }
             }
             else Logger.LogWarning("Robot sync disabled (game changed).");
         }
@@ -440,7 +443,7 @@ public class Plugin : BasePlugin
                        $"economy sync {(EconomyEnabled ? "on" : "off")}, unlock sync {(UnlocksEnabled ? "on" : "off")}");
     }
 
-    internal const string Version = "0.19.1";
+    internal const string Version = "0.19.2";
 
     /// <summary>The game's code and Unity's (the interop assemblies), as opposed to .NET, BepInEx and Harmony.</summary>
     internal static bool IsGameAssembly(System.Reflection.Assembly a)

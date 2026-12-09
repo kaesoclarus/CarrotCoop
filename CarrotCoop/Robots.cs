@@ -407,14 +407,9 @@ internal static class Robots
 
     private static bool IsDigging(Robot r)
     {
-        try { var a = r.Animator; return a != null && HasParam(a, RobotAnimId.IS_DIGGING, AnimatorControllerParameterType.Bool) && a.GetBool(RobotAnimId.IS_DIGGING); }
+        // Only pluckers dig (and have the parameter: the game won't give the mod an animator's parameter list).
+        try { var a = r.Animator; return r.Type == RobotType.Plucker && a != null && a.isActiveAndEnabled && a.GetBool(RobotAnimId.IS_DIGGING); }
         catch { return false; }
-    }
-
-    private static bool HasParam(Animator a, int id, AnimatorControllerParameterType type)
-    {
-        foreach (var p in a.parameters) if (p.nameHash == id && p.type == type) return true;
-        return false;
     }
 
     private static void Animate(Entry e, Vector3 pos)
@@ -428,8 +423,7 @@ internal static class Robots
         try
         {
             var a = e.Robot.Animator;
-            if (a != null && HasParam(a, RobotAnimId.IS_DIGGING, AnimatorControllerParameterType.Bool))
-                a.SetBool(RobotAnimId.IS_DIGGING, e.Digging);
+            if (a != null && e.Robot.Type == RobotType.Plucker) a.SetBool(RobotAnimId.IS_DIGGING, e.Digging);
         }
         catch { }
     }
