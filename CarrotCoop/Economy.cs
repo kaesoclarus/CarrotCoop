@@ -399,11 +399,9 @@ internal static class Economy
             LastLevel[id] = lvl;
             if (lvl < last) continue; // a reload, not a purchase
             if (Echo) { Log($"Upgrade (echo, not shared): {id} -> level {lvl}"); continue; }
-            // One message per level: several bought between two looks are several purchases, and the host takes
-            // them one level at a time (a jump means our own save showing through).
-            for (int k = last + 1; k <= lvl; k++) SendUpgradeLevel(id, k);
+            SendUpgradeLevel(id, lvl);
             JustBought[id] = (lvl, now);
-            Log($"Upgrade bought: {id} -> level {lvl}" + (lvl - last > 1 ? $" ({lvl - last} levels)" : ""));
+            Log($"Upgrade bought: {id} -> level {lvl}");
         }
 
         if (PendingLevels.Count > 0)
@@ -424,72 +422,13 @@ internal static class Economy
     private static double _nextUpgradeSync;
     private static readonly Dictionary<string, (int Level, double At)> JustBought = new();
 
-    private static byte[] EncodeLevels(bool now = false)
+    private static byte[] EncodeLevels()
     {
         using var ms = new MemoryStream();
         using var w = new BinaryWriter(ms);
         w.Write(Upgrades.Count);
         foreach (var (id, u) in Upgrades) { w.Write(id); w.Write(u.CurrentLevel); }
-        if (now) w.Write((byte)1); // the answer to a purchase the host couldn't take: no waiting for it (older joiners ignore it)
         return ms.ToArray();
-    }
-
-    // ---- Refunds: a level we paid for that the host didn't take ----------------------------------------
-
-    private const double RefundWindow = 120;
-    private static readonly Dictionary<string, List<(int Level, double[] Paid, double At)>> Paid = new();
-
-    internal static double[] WalletNow()
-    {
-        if (_inv == null || _inv.WasCollected) return null;
-        var b = new double[StatCount];
-        for (int i = 0; i < StatCount; i++) b[i] = Read((Stat)i);
-        return b;
-    }
-
-    /// <summary>Joiner, after the game's upgrade button: what that level cost us, in case the host doesn't take it.</summary>
-    internal static void Bought(Upgrade u, int levelBefore, double[] before)
-    {
-        if (!IsJoiner || u == null || before == null || _inv == null) return;
-        var id = u.Id;
-        int lvl = u.CurrentLevel;
-        if (string.IsNullOrEmpty(id) || lvl <= levelBefore) return;
-        var paid = new double[StatCount];
-        bool any = false;
-        for (int i = 0; i < StatCount; i++)
-        {
-            double d = before[i] - Read((Stat)i);
-            if (d > 1e-4) { paid[i] = d; any = true; }
-        }
-        if (!any) return;
-        if (!Paid.TryGetValue(id, out var list)) Paid[id] = list = new();
-        double now = Peer.Now;
-        list.RemoveAll(e => now - e.At > RefundWindow);
-        list.Add((lvl, paid, now));
-    }
-
-    /// <summary>Joiner: the host set this upgrade back to <paramref name="level"/>. Give back what we paid for the
-    /// levels above it (they never reached the team).</summary>
-    private static void RefundAbove(string id, int level)
-    {
-        if (!Paid.TryGetValue(id, out var list) || list.Count == 0) return;
-        double now = Peer.Now;
-        var back = new double[StatCount];
-        bool any = false;
-        for (int j = list.Count - 1; j >= 0; j--)
-        {
-            var e = list[j];
-            if (now - e.At > RefundWindow) { list.RemoveAt(j); continue; }
-            if (e.Level <= level) continue;
-            for (int i = 0; i < StatCount; i++) back[i] += e.Paid[i];
-            list.RemoveAt(j);
-            any = true;
-        }
-        if (!any) return;
-        // A change of ours like any other: the team's wallet gets it back.
-        for (int i = 0; i < StatCount; i++) if (back[i] > 1e-4) SetRaw((Stat)i, Read((Stat)i) + back[i]);
-        Plugin.Logger.LogInfo($"Upgrade {id}: refunded {Describe(back)} for level(s) the host didn't take.");
-        Hud.Show($"Refunded {Describe(back).ToLowerInvariant()}: the host couldn't take that upgrade.", seconds: 6);
     }
 
     /// <summary>Joiner: make every upgrade exactly the host's level (down too: ours came from our own save).</summary>
@@ -498,7 +437,6 @@ internal static class Economy
         int changed = 0;
         using var r = new BinaryReader(new MemoryStream(p));
         int n = r.ReadInt32();
-        var lowered = new List<(string Id, int Level)>();
         for (int i = 0; i < n; i++)
         {
             var id = r.ReadString();
@@ -506,7 +444,7 @@ internal static class Economy
             if (!Upgrades.TryGetValue(id, out var u)) { PendingLevels[id] = lvl; continue; }
             int had = u.CurrentLevel;
             if (had == lvl) continue;
-            if (had > lvl && !_syncNow && JustBought.TryGetValue(id, out var jb) && jb.Level >= had && Peer.Now - jb.At < BoughtGrace)
+            if (had > lvl && JustBought.TryGetValue(id, out var jb) && jb.Level >= had && Peer.Now - jb.At < BoughtGrace)
                 continue; // we just bought that level: it's on its way to the host
             if (had > lvl)
             {
@@ -519,39 +457,20 @@ internal static class Economy
             {
                 changed++;
                 Plugin.Logger.LogInfo($"Upgrade {id}: level {had} -> host's {u.CurrentLevel}.");
-                if (u.CurrentLevel < had) lowered.Add((id, u.CurrentLevel));
             }
         }
-        foreach (var (id, lvl) in lowered) RefundAbove(id, lvl);
         return changed;
     }
-
-    private static bool _syncNow;
 
     private static void OnUpgradeSync(byte[] p)
     {
         if (!IsJoiner || _inv == null || Peer.Now < _baselineUntil || !_gotSnapshot) return; // the join snapshot does this first
         try
         {
-            _syncNow = IsNowSync(p);
             int changed = MatchLevels(p);
             if (changed > 0) Hud.Show($"{changed} upgrade(s) set back to the team's level.", seconds: 5);
         }
         catch (Exception e) { Plugin.Logger.LogWarning($"Upgrade sync: {e.Message}"); }
-        finally { _syncNow = false; }
-    }
-
-    /// <summary>Does this level list end with the host's "answer now" mark (EncodeLevels(now: true))?</summary>
-    private static bool IsNowSync(byte[] p)
-    {
-        try
-        {
-            using var r = new BinaryReader(new MemoryStream(p));
-            int n = r.ReadInt32();
-            for (int i = 0; i < n; i++) { r.ReadString(); r.ReadInt32(); }
-            return r.BaseStream.Length - r.BaseStream.Position == 1 && r.ReadByte() == 1;
-        }
-        catch { return false; }
     }
 
     private static void ScanUpgrades(double now)
@@ -594,19 +513,12 @@ internal static class Economy
         if (IsHost && Upgrades.TryGetValue(id, out var mine) && level > mine.CurrentLevel + 1)
         {
             Channel.Veto = true;
-            Plugin.Logger.LogWarning($"Upgrade {id}: {Connection.NameOf(Channel.From?.RemoteSession ?? 0)} sent level {level}, we're at {mine.CurrentLevel}: ignored; setting them back to the team's levels (they're refunded).");
-            if (Channel.From != null) Channel.SendTo(Channel.From, MsgType.UpgradeSync, EncodeLevels(now: true));
+            Plugin.Logger.LogWarning($"Upgrade {id}: {Connection.NameOf(Channel.From?.RemoteSession ?? 0)} sent level {level}, we're at {mine.CurrentLevel}: ignored (their own save's progress); setting them back to the team's levels.");
+            if (Channel.From != null) Channel.SendTo(Channel.From, MsgType.UpgradeSync, EncodeLevels());
             return;
         }
         if (!ApplyUpgradeLevel(id, level))
             PendingLevels[id] = Math.Max(level, PendingLevels.TryGetValue(id, out var l) ? l : 0);
-        else if (IsHost && Upgrades.TryGetValue(id, out var got) && got.CurrentLevel < level && Channel.From != null)
-        {
-            // The game wouldn't raise it here (e.g. what it needs first isn't bought): set the buyer back now, so
-            // they're refunded instead of keeping a level the team doesn't have.
-            Plugin.Logger.LogWarning($"Upgrade {id}: couldn't take {Connection.NameOf(Channel.From.RemoteSession)}'s level {level} (at {got.CurrentLevel}); setting them back.");
-            Channel.SendTo(Channel.From, MsgType.UpgradeSync, EncodeLevels(now: true));
-        }
     }
 
     /// <summary>Raise an upgrade to at least <paramref name="level"/>. False if it isn't loaded yet.</summary>
@@ -684,26 +596,4 @@ internal static class Economy
 
     private static int _logBudget = 80;
     private static void Log(string s) { if (_logBudget-- > 0) Plugin.Logger.LogInfo(s); }
-}
-
-/// <summary>The game's upgrade button: what a purchase cost, so a level the host can't take is refunded (Economy).</summary>
-[HarmonyLib.HarmonyPatch]
-internal static class UpgradeBuyPatch
-{
-    private static int _level;
-    private static double[] _wallet;
-
-    [HarmonyLib.HarmonyPrefix, HarmonyLib.HarmonyPatch(typeof(QuadrillionCarrots.UI.UpgradeButton), "OnClick")]
-    private static void BeforeClick(QuadrillionCarrots.UI.UpgradeButton __instance)
-    {
-        _wallet = null;
-        try { var u = __instance.Upgrade; if (u != null) { _level = u.CurrentLevel; _wallet = Economy.WalletNow(); } } catch { }
-    }
-
-    [HarmonyLib.HarmonyPostfix, HarmonyLib.HarmonyPatch(typeof(QuadrillionCarrots.UI.UpgradeButton), "OnClick")]
-    private static void AfterClick(QuadrillionCarrots.UI.UpgradeButton __instance)
-    {
-        try { Economy.Bought(__instance.Upgrade, _level, _wallet); } catch { }
-        _wallet = null;
-    }
 }

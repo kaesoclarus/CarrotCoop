@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using QuadrillionCarrots;
@@ -88,14 +88,13 @@ internal static partial class LooseCarrots
 
     public static string StatusLine() =>
         $"Loose carrots: {_sent} sent, {_placed} laid down from others, {_taken} taken here, {_removed} taken by others, {_refunded} refunded" +
-        (_conflicts > 0 ? $", {_conflicts} taken by two players at once (host decided)" : "") + RobotStatus();
+        (_conflicts > 0 ? $", {_conflicts} taken by two players at once (host decided)" : "");
 
     public static void Register(ReliableChannel ch)
     {
         ch.On(MsgType.LooseLanded, p => Guard(OnLanded, p));
         ch.On(MsgType.LooseGone, p => Guard(OnGone, p));
         ch.On(MsgType.LooseTakenBy, p => Guard(OnTakenBy, p));
-        ch.On(MsgType.LooseTakenByRobot, p => Guard(OnTakenByRobot, p));
         ch.On(MsgType.LooseRefund, p => Guard(OnRefund, p));
         ch.On(MsgType.LooseSync, p => Guard(_ => { if (IsHost && Channel.From != null && !SnapshotFor.Contains(Channel.From)) SnapshotFor.Add(Channel.From); }, p));
     }
@@ -293,11 +292,7 @@ internal static partial class LooseCarrots
             {
                 // Collected here (its pickup animation is still playing): say so now, not once it's finished, so the
                 // others' copies go sooner and nobody else grabs it meanwhile.
-                if (s.Shared.ContainsKey(id) && !s.Withdraw.ContainsKey(id))
-                {
-                    s.Moving[id] = c; // so it's reported where it was caught (a vacuum pulls it far from where it lay)
-                    Gone.Add(id);
-                }
+                if (s.Shared.ContainsKey(id) && !s.Withdraw.ContainsKey(id)) Gone.Add(id);
                 continue;
             }
             if (s.Withdraw.ContainsKey(id)) continue;
@@ -376,7 +371,6 @@ internal static partial class LooseCarrots
             var keptWhere = new List<Vector3>(kept.Count);
             for (int i = 0, j = 0; i < gone.Count && j < kept.Count; i++) if (gone[i] == kept[j]) { keptWhere.Add(where[i]); j++; }
             SendTakenBy(key, kept, keptWhere);
-            SendTakenByRobot(key, kept, keptWhere);
         }
         else
         {
@@ -394,10 +388,10 @@ internal static partial class LooseCarrots
         int done = 0;
         foreach (var id in s.IncomingGone)
         {
-            NoteGone(m, s, id); // first: it finds a resting carrot (tucked into its chunk) through its shared entry
             s.Shared.Remove(id);
             s.Moving.Remove(id);
             for (int i = s.Incoming.Count - 1; i >= 0; i--) if (s.Incoming[i].Id == id) s.Incoming.RemoveAt(i);
+            NoteGone(m, s, id);
             EndProxy(s.Key, id);
             if (RemoveFromWorld(m, id, null)) done++;
         }

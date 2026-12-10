@@ -79,9 +79,6 @@ start from: their own save is put back automatically next time they start the ga
       other's tutorial too.
 
 - [ ] One player buys an upgrade: the other has it too, without paying.
-- [ ] The joiner buys several levels of one upgrade quickly (click, click, click): the host gets every level, and the
-      joiner isn't set back. Then buy that tool's ultimate with a carrot soul: it sticks for both.
-- [ ] If the host ever sets a purchase back, the joiner sees "Refunded ..." and gets the coins / soul back.
 - [ ] One player unlocks something (gate, zone, teleport, tool slot...): it's unlocked in the other game.
 - [ ] (New save) One player unlocks a gate: the other's "unlock a gate" tutorial step is done too.
 - [ ] (New save) The host takes the barn key while the joiner's tutorial is still on an earlier step. When the
@@ -113,13 +110,10 @@ start from: their own save is put back automatically next time they start the ga
       when you're far and brings them back as you come near).
 - [ ] One wakes an explosive carrot far from the other, runs off with it chasing; the other then walks over: it's
       where it got to.
-- [ ] The joiner hits a sleeping mandragora: it wakes and screams, as alone (it used to ignore joiners' hits).
-      Anyone standing close by also gets the scream close-up.
 - [ ] One player wakes a mandragora: the other sees it run. Then the other hits it: it now flees from them.
-- [ ] Knock it out: everyone sees it fall (sound, sparkle) and it stays lying there.
-- [ ] Either player picks it up (the prompt shows for both): it's gone for everyone, and only the picker gets it.
-- [ ] A running mandragora has no pick-up prompt for anyone (as alone: knock it out first).
-- [ ] Knock one out, walk 150 m away and back, and join late: it's still lying there, not asleep again.
+- [ ] Catch it: it's gone in the other game too, and only the catcher gets it.
+- [ ] One chases a mandragora; the other runs up and grabs it (the prompt shows): the grabber gets it, nobody else,
+      and it doesn't pop back asleep anywhere first.
 - [ ] Make an explosive carrot chase you: the other sees it, and sees it explode or die.
 - [ ] Let one explode near the other player (the one it chased stands back): the other hears it, sees it, and gets
       thrown about.
@@ -128,9 +122,6 @@ start from: their own save is put back automatically next time they start the ga
 
 - [ ] On the joiner's screen, the robot moves where it moves in the host's game, its wheels turn, and it digs when
       the host's robot digs. It shouldn't do its own work on the joiner's side.
-- [ ] It looks the same as on the host's screen: moves smoothly (no stutter or sliding), same face, its arms and
-      digging animation match, the boxes it holds / carries on its back show, dust behind it, engine and digging
-      sounds, and a flying robot's propeller spins.
 
 - [ ] The joiner looks at a robot: its name (and price, if not bought) shows as in single player.
 - [ ] The joiner pets a robot: it reacts on both screens. Pet it lots: it gets angry for both.
@@ -184,16 +175,6 @@ start from: their own save is put back automatically next time they start the ga
       carrot(s) you carried here last time"). If the host started a new game in between, they don't.
 - [ ] Optional: joiner opens F9 and switches *"Next launch"* to *"keep this world as your save"*, quits and restarts:
       the co-op world is now their save, and `your-old-World-<date>.bin` is next to it in the save folder.
-- [ ] One player fires the grenade launcher (and a cluster shot if unlocked): the other sees each grenade fly with
-      its trail and hears and sees it go off where it landed. Log: "Grenades: showing another player's shot."
-- [ ] A collector robot vacuums loose carrots near a joiner: on the joiner's screen they fly into the robot.
-      Joiner's log: "Loose carrots: showing a robot collecting the host's way."
-      If not: the host's log should say "'Robot_Collector' is collecting", and the "Loose carrots:" lines on both sides
-      end with robot counts that show where it stops.
-- [ ] One player sells carrots (or a box) at a sell point: the other sees the carrots fly into it.
-      Log: "Sale animation: showing another player's sale."
-- [ ] One player half-pulls a few carrots and walks away: on the other's screen they stay half out (no sinking back).
-- [ ] An explosive carrot goes off near one player while the other watches from a distance: the other sees and hears it.
 
 ## After the session
 

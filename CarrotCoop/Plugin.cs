@@ -40,8 +40,6 @@ public class Plugin : BasePlugin
     internal static bool ReplantEnabled;
     internal static bool NoPauseEnabled;
     internal static bool PingsEnabled;
-    internal static bool GrenadesEnabled;
-    internal static bool SalesEnabled;
 
     public override void Load()
     {
@@ -242,8 +240,6 @@ public class Plugin : BasePlugin
             {
                 try { LooseCarrots.Register(Reliable); LooseEnabled = true; }
                 catch (Exception e) { Logger.LogError($"Loose carrot sharing disabled: {e.Message}"); }
-                try { harmony.PatchAll(typeof(RobotCollectPatch)); }
-                catch (Exception e) { Logger.LogWarning($"Robots collecting carrots won't show for other players: {e.Message}"); }
             }
         }
         if (Config.Bind("Sync", "Economy", true, "Share coins, keys, mandragoras and upgrade levels (team wallet).").Value)
@@ -253,8 +249,6 @@ public class Plugin : BasePlugin
             {
                 Economy.Register(Reliable);
                 EconomyEnabled = true;
-                try { harmony.PatchAll(typeof(UpgradeBuyPatch)); }
-                catch (Exception e) { Logger.LogWarning($"Upgrade refunds off: {e.Message}"); }
                 GuestInventory.Enabled = Config.Bind("Sync", "KeepGuestInventory", true,
                     "When you join someone, keep the carrots (and ultimate charge) you carry in their world for the next time you " +
                     "join them (BepInEx/config/CarrotCoop-guest-inventory.txt). Dropped if they start a new game.").Value;
@@ -297,7 +291,6 @@ public class Plugin : BasePlugin
                 RobotsEnabled = true;
                 try { harmony.PatchAll(typeof(RobotPatches)); Robots.Register(Reliable); }
                 catch (Exception e) { Logger.LogWarning($"Robots can't be used by other players here (game changed?): {e.Message}"); }
-                try { harmony.PatchAll(typeof(RobotLookPatches)); } catch (Exception e) { Logger.LogWarning($"Robots: box pickup animation not shared: {e.Message}"); }
             }
             else Logger.LogWarning("Robot sync disabled (game changed).");
         }
@@ -352,24 +345,6 @@ public class Plugin : BasePlugin
                 catch (Exception e) { Logger.LogWarning($"The replant lever isn't shared: {e.Message}"); }
             }
         }
-        if (Config.Bind("Sync", "Grenades", true, "Show other players' grenades flying and going off (a picture only: what a blast does to carrots is shared anyway).").Value)
-        {
-            if (!compat.Ok(Compat.GrenadesFeature)) Logger.LogWarning("Other players' grenades aren't shown (game changed).");
-            else
-            {
-                try { harmony.PatchAll(typeof(GrenadeFxPatches)); GrenadeFx.Register(Reliable); GrenadesEnabled = true; }
-                catch (Exception e) { Logger.LogWarning($"Other players' grenades aren't shown: {e.Message}"); }
-            }
-        }
-        if (Config.Bind("Sync", "SaleAnimation", true, "Show carrots flying into a sell point when another player (or the host's robot) sells (a picture only).").Value)
-        {
-            if (!compat.Ok(Compat.SalesFeature)) Logger.LogWarning("Other players' sales aren't shown (game changed).");
-            else
-            {
-                try { harmony.PatchAll(typeof(SaleFxPatch)); SaleFx.Register(Reliable); SalesEnabled = true; }
-                catch (Exception e) { Logger.LogWarning($"Other players' sales aren't shown: {e.Message}"); }
-            }
-        }
         if (Config.Bind("Sync", "Achievements", true, "Share Steam achievements: when anyone gets one, everyone playing gets it too (and rake-hit progress adds up).").Value)
         {
             if (!compat.Ok(Compat.AchievementsFeature)) Logger.LogWarning("Achievements aren't shared (game changed).");
@@ -379,22 +354,11 @@ public class Plugin : BasePlugin
                 catch (Exception e) { Logger.LogWarning($"Achievements aren't shared: {e.Message}"); }
             }
         }
-        LogShare.Share = Config.Bind("Network", "ShareLogWithHost", true,
-            "While you're in someone else's world, send your BepInEx log to the host's game, so they have it to help fix " +
-            "bugs (saved in their BepInEx\\CarrotCoop-logs). It holds your Steam name and ID, and what BepInEx and the mods logged.").Value;
-        LogShare.Keep = Config.Bind("Network", "KeepPlayerLogs", true,
-            "When hosting, save the logs your players' games send (BepInEx\\CarrotCoop-logs, the newest 60 kept).").Value;
-        try { LogShare.Register(Net, Reliable); }
-        catch (Exception e) { Logger.LogWarning($"Log sharing disabled: {e.Message}"); }
         MapEnabled = Config.Bind("Network", "MapMarkers", true, "Show teammates, pings and waypoints on the map.").Value && compat.Ok(Compat.MapFeature);
         var chatKey = Config.Bind("Network", "ChatKey", "F6", "Opens quick chat.").Value;
         var playersKey = Config.Bind("Network", "PlayersKey", "F9", "Opens the player list.").Value;
         var textChatKey = Config.Bind("Network", "TextChatKey", "Enter",
             "Opens the text chat: type, then Enter sends and Escape cancels. The game's controls pause while you type.").Value;
-        ChatWindow.Width = Config.Bind("Network", "ChatWidth", 520f,
-            "Width of the chat window (bottom-right), in screen units at 1920x1080. Also set by dragging its corner while typing.");
-        ChatWindow.Height = Config.Bind("Network", "ChatHeight", 240f,
-            "Height of the chat window, in screen units at 1920x1080. Also set by dragging its corner while typing.");
         var playerModel = Config.Bind("Network", "PlayerModel", "Farmer",
             "Your body as the other players see it: Farmer, Rabbit, Snowman or Carrot. Can also be changed in the player list (F9).");
         FirstPersonLegs.Enabled = Config.Bind("Network", "FirstPersonLegs", true,
@@ -443,7 +407,7 @@ public class Plugin : BasePlugin
                        $"economy sync {(EconomyEnabled ? "on" : "off")}, unlock sync {(UnlocksEnabled ? "on" : "off")}");
     }
 
-    internal const string Version = "0.19.5";
+    internal const string Version = "0.20.0";
 
     /// <summary>The game's code and Unity's (the interop assemblies), as opposed to .NET, BepInEx and Harmony.</summary>
     internal static bool IsGameAssembly(System.Reflection.Assembly a)
@@ -483,8 +447,6 @@ internal static class PlayerUpdatePatch
     private static bool _socialFailed;
     private static bool _noPauseFailed;
     private static bool _pingsFailed;
-    private static bool _grenadesFailed;
-    private static bool _salesFailed;
     private static bool _background;
 
     [HarmonyPostfix, HarmonyPatch(typeof(PlayerCharacter), "Update")]
@@ -701,18 +663,6 @@ internal static class PlayerUpdatePatch
                 try { Pings.Tick(); }
                 catch (Exception e) { _pingsFailed = true; Plugin.Logger.LogError($"Ping markers stopped: {e}"); }
                 Perf.Mark("Pings");
-            }
-            if (Plugin.GrenadesEnabled && !_grenadesFailed)
-            {
-                try { GrenadeFx.Tick(); }
-                catch (Exception e) { _grenadesFailed = true; GrenadeFx.Clear(); Plugin.Logger.LogError($"Other players' grenades stopped: {e}"); }
-                Perf.Mark("Grenades");
-            }
-            if (Plugin.SalesEnabled && !_salesFailed)
-            {
-                try { SaleFx.Tick(); }
-                catch (Exception e) { _salesFailed = true; SaleFx.Clear(); Plugin.Logger.LogError($"Other players' sales stopped: {e}"); }
-                Perf.Mark("Sales");
             }
 
             if (Hud.Enabled && Stats.Enabled)

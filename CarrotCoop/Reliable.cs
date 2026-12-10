@@ -71,11 +71,6 @@ internal enum MsgType : byte
     UpgradeGroups = 61, // which upgrade groups the sell points offer (first sell point bought, fountain drunk); host keeps the team's
     LooseTakenBy = 62,  // which player took these loose carrots (so they fly into them); the host passes on the ones it gave them
     TextChat = 63,      // a typed chat message: session, then the text (relayed)
-    LogShare = 64,      // joiner -> host: a compressed slice of the joiner's BepInEx log (testing aid)
-    LooseTakenByRobot = 65, // host -> everyone: which robot collected these loose carrots (so they fly into it)
-    GrenadeShot = 66,   // a grenade someone fired, went off or sank (relayed): a picture only
-    SaleCarrots = 67,   // carrots someone's sell point flew in (a sale), so everyone sees it (relayed): a picture only
-    RobotLook = 68,     // host -> everyone: how its robots look (animator, face, boxes held, dust, flight, carrots inside)
 }
 
 /// <summary>Wire format for reliable messages and their acknowledgements.</summary>
@@ -205,7 +200,7 @@ internal sealed class ReliableChannel
     public static bool IsRelayed(MsgType t) =>
         t is MsgType.Harvest or MsgType.UpgradeLevel or MsgType.Unlock or MsgType.PlayerInfo or MsgType.Ping
             or MsgType.WorldPart or MsgType.PlayerLook or MsgType.Chat or MsgType.TutorialRecord or MsgType.PullProgress or MsgType.Achievement or MsgType.BeaconPlace or MsgType.KeyTaken
-            or MsgType.TextChat or MsgType.GrenadeShot or MsgType.SaleCarrots;
+            or MsgType.TextChat;
 
     public int PendingCount => _net.Links.Sum(l => l.Unacked.Count);
     public int PendingTo(Link l) => l.Unacked.Count;

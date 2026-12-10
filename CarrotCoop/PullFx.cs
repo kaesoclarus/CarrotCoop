@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using QuadrillionCarrots;
 using UnityEngine;
@@ -17,7 +17,7 @@ internal static class PullFx
 {
     private const float MaxPullerDistance = 40f;  // farther from the puller than this: a robot's or a remote tool's, no flight
     private const float MaxViewDistance = 150f;   // we wouldn't see it anyway
-    private const int PerSecond = 250;            // a big rake pull or a full vacuum is fine; a flood isn't
+    private const int PerSecond = 120;            // a big rake pull is fine; a flood isn't
     private static readonly Vector3 TargetOffset = new(0f, 1.1f, 0f); // about where carrots reach a player's body
 
     private static CarrotPickupBatch _batch;

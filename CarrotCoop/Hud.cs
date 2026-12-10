@@ -135,7 +135,6 @@ internal static class HudView
         rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0, 1);
         rt.anchoredPosition = new Vector2(40, -40);
         rt.sizeDelta = new Vector2(1200, 600);
-        Outline(_text);
         // Status panel (F8), top-right.
         var sgo = new GameObject("Status");
         sgo.transform.SetParent(_root.transform, false);
@@ -165,7 +164,6 @@ internal static class HudView
         prt.anchorMin = prt.anchorMax = prt.pivot = new Vector2(0, 0.5f);
         prt.anchoredPosition = new Vector2(60, 0);
         prt.sizeDelta = new Vector2(900, 700);
-        Outline(_panel);
 
         // Statistics (F10), top-centre.
         var tgo = new GameObject("Stats");
@@ -184,13 +182,6 @@ internal static class HudView
 
         Plugin.Logger.LogInfo($"On-screen messages ready (font '{font.name}').");
         return true;
-    }
-
-    /// <summary>A thin black edge on the letters, so text stays readable over bright ground and sky.</summary>
-    private static void Outline(TextMeshProUGUI t)
-    {
-        try { t.outlineWidth = 0.18f; t.outlineColor = new Color32(0, 0, 0, 255); }
-        catch (Exception e) { Plugin.Logger.LogWarning($"On-screen messages: no text outline ({e.Message})."); }
     }
 
     public static void SetText(string s) => _text.text = s;

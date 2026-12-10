@@ -8,19 +8,18 @@ internal static partial class Compat
                           BoxesFeature = "Boxes", NoPauseFeature = "NoPause", CreaturesFeature = "Creatures",
                           FieldsFeature = "Fields", WorldPartsFeature = "WorldParts", RobotCarryFeature = "RobotCarry",
                           MapFeature = "Map", SocialFeature = "Social", TutorialFeature = "Tutorial",
-                          LooseFeature = "LooseCarrots", AchievementsFeature = "Achievements", ReplantFeature = "Replant",
-                          GrenadesFeature = "Grenades", SalesFeature = "Sales";
+                          LooseFeature = "LooseCarrots", AchievementsFeature = "Achievements", ReplantFeature = "Replant";
 
     /// <summary>Which feature a (top-level) class of the mod belongs to.</summary>
     internal static string FeatureOfClass(string name) => name switch
     {
         "HarvestSync" or "HarvestPatches" or "Pulls" or "PullFx" or "PullFxPatch" => Harvest,
-        "Economy" or "GuestInventory" or "UpgradeGroups" or "UpgradeBuyPatch" => Economy,
+        "Economy" or "GuestInventory" or "UpgradeGroups" => Economy,
         "Unlocks" or "WorldExtras" or "WorldExtrasPatches" => Unlocks,
         "Ghost" or "Figure" => Ghost,
         "Hud" or "HudView" or "NameTag" or "StatusPanel" => HudFeature,
         "Invites" or "MenuJoin" or "MenuJoinPatch" or "HostLeave" or "HostLeavePatches" or "HostQuitPatch" or "JoinSpot" or "Stats" => Invites,
-        "Robots" or "RobotPatches" or "RobotLooks" or "RobotLookPatches" => RobotsFeature,
+        "Robots" or "RobotPatches" => RobotsFeature,
         "Boxes" or "BoxPatches" => BoxesFeature,
         "Creatures" or "CreaturePatches" or "CreatureScreamPatch" => CreaturesFeature,
         "Fields" => FieldsFeature,
@@ -31,11 +30,9 @@ internal static partial class Compat
         "Social" or "TextChat" => SocialFeature,
         "NoPause" or "NoPausePatches" => NoPauseFeature,
         "Pings" => PingsFeature,
-        "LooseCarrots" or "RobotCollectPatch" => LooseFeature,
+        "LooseCarrots" => LooseFeature,
         "Achievements" or "AchievementPatches" => AchievementsFeature,
         "Replant" or "ReplantPatches" => ReplantFeature,
-        "GrenadeFx" or "GrenadeFxPatches" => GrenadesFeature,
-        "SaleFx" or "SaleFxPatch" => SalesFeature,
         _ => Core,
     };
 }
