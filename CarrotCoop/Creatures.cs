@@ -20,7 +20,8 @@ namespace CarrotCoop;
 /// Asleep, nobody needs to run one: it lies in the same place everywhere. Whoever wakes it (or hits it later) has
 /// their game run it, because it reacts to that game's player; the others show a copy that follows (if they're near
 /// enough to have it out), and remember where it went. When it calms down, its player leaves, or it's too far from
-/// them, it's asleep where it is. Killed, caught or exploded: gone for everyone (the one who did it gets the loot).
+/// them, it's asleep where it is. A knocked-out mandragora lies there for everyone, and anyone can pick it up (as
+/// alone, that's how it's caught). Caught or exploded: gone for everyone (the one who did it gets the loot).
 ///
 /// As alone, an awake one reacts to the player nearest to it: the game only knows its own player, so the host hands
 /// it to whichever player is now clearly closest, and their game runs it from there (a mandragora runs from them, an
@@ -39,6 +40,7 @@ internal static class Creatures
     private const double HandoffAfter = 0.4;    // ...for this long (no flapping between two players side by side)
     private const float HandoffRange = 80f;     // and near enough that their game has it out (it does within 90 m)
     private const double StateEvery = 1;        // an armed explosive carrot's fuse, sent this often (health: at once)
+    private const float ScreamCloseUp = 10f;     // players this near a mandragora when it wakes get the game's close-up
 
     private sealed class Local
     {
@@ -62,6 +64,7 @@ internal static class Creatures
 
         public float ArmedTime;     // explosive carrot: how long it's been chasing (the game's own timer)
         public bool RemoteArmed;    // explosive carrot someone else runs: chasing
+        public bool Dead;           // mandragora knocked out: lies there until someone picks it up (as alone)
         public float SentHp = -1;   // what we last told the others (when we run it)
         public double NextState;
         public uint Candidate;      // host: the player it should go to, if they stay closest
@@ -265,6 +268,7 @@ internal static class Creatures
     /// <summary>The game brought it out near our player.</summary>
     private static void CameOut(Local c, bool silent)
     {
+        FixHealth(c);
         c.Hp = HealthOf(c);
         c.LastPos = c.LastSeen = c.Body.transform.position;
         if (c.Owner != 0 && c.Owner != Me) MakeCopy(c);
@@ -306,6 +310,7 @@ internal static class Creatures
             if (c.Gone || (c.Exists && IsOver(c)) || Removed(c)) { (vanished ??= new()).Add(c); continue; }
             if (!c.Exists) continue; // put away: asleep, or someone else runs it
             if (c.X != null) c.Armed = c.X._isArmed;
+            if (!c.Copy) FixHealth(c);
             var pos = c.Body.transform.position;
             c.LastSeen = pos;
             float hp = HealthOf(c);
@@ -317,6 +322,14 @@ internal static class Creatures
             if (c.Owner == 0 && awake) Claim(c, now, hit);
             else if (c.Owner == Me)
             {
+                if (c.M != null && c.M.IsDead && !c.Dead)
+                {
+                    // Knocked out: everyone sees it fall, and it lies there for anyone to pick up (nobody runs it).
+                    c.Dead = true;
+                    MarkDeadInSave(c);
+                    SendState(c, 0, now, force: true);
+                    Log("Creatures: mandragora knocked out; anyone can pick it up.");
+                }
                 if (!awake) { LetGo(c); continue; }
                 var t = c.Body.transform;
                 float speed = (pos - c.LastPos).magnitude / (float)PollInterval;
@@ -393,10 +406,10 @@ internal static class Creatures
 
     // ---- Health, the fuse and the scream -------------------------------------------------------------
 
-    private static void SendState(Local c, float hp, double now)
+    private static void SendState(Local c, float hp, double now, bool force = false)
     {
         bool armed = c.X != null && c.X._isArmed;
-        if (Math.Abs(hp - c.SentHp) < 0.001f && !(armed && now >= c.NextState)) return;
+        if (!force && Math.Abs(hp - c.SentHp) < 0.001f && !(armed && now >= c.NextState)) return;
         c.SentHp = hp;
         c.NextState = now + StateEvery;
         float fuse = c.X != null ? c.X._armedTime : 0;
@@ -412,6 +425,13 @@ internal static class Creatures
         c.RemoteArmed = m.Value == 1;
         c.ArmedTime = m.Y;
         float hp = m.X;
+        if (c.Kind == CreatureKind.Mandragora && hp <= 0 && !c.Dead)
+        {
+            c.Dead = true;
+            MarkDeadInSave(c);
+            if (c.Exists) ShowDead(c, fall: true);
+            return;
+        }
         if (!c.Exists || hp <= 0) return;
         if (c.M != null) { if (c.M.Health != null && Math.Abs(c.M.Health.Current - hp) > 0.001f) c.M.Health.SetCurrent(hp); }
         else c.X._health = Mathf.RoundToInt(hp);
@@ -440,6 +460,16 @@ internal static class Creatures
         // where it is, and it's on the map.
         try { if (c.M.WakeUpSource != null) c.M.WakeUpSource.Play(); } catch { }
         try { c.M.DiscoverOnMap(); } catch { }
+        try { if (c.M.Animator != null) c.M.Animator.SetBool(MandragoraAnimId.SLEEP, false); } catch { }
+        // As alone, whoever is there when it wakes gets the game's close-up of its face.
+        try
+        {
+            var me = Game.World?.Player;
+            if (me != null && Vector3.Distance(me.GetPosition(), c.M.transform.position) <= ScreamCloseUp
+                && Game.Config != null && Game.Config.HasFeature(FeatureFlag.MandragoraScreamerCamera))
+                Game.World.MandragoraScreamer?.Play(c.M);
+        }
+        catch (Exception e) { Log($"Creatures: no scream close-up ({e.Message})."); }
     }
 
     // ---- Nearest player (host) ---------------------------------------------------------------------
@@ -451,7 +481,7 @@ internal static class Creatures
         if (me == null) return;
         foreach (var c in All.Values)
         {
-            if (c.Owner == 0) { c.Candidate = 0; continue; }
+            if (c.Owner == 0 || c.Dead) { c.Candidate = 0; continue; }
             Vector3 at = c.Owner == Me && c.Exists ? c.Body.transform.position : c.Target;
             float ownerD = DistanceTo(c.Owner, at, me);
             uint best = 0;
@@ -638,10 +668,10 @@ internal static class Creatures
         return null;
     }
 
-    /// <summary>A mandragora someone else runs can be grabbed as in single player (the game only lets you grab one
-    /// it runs itself).</summary>
+    /// <summary>A knocked-out mandragora someone else's game still shows can be picked up, as alone (the game only
+    /// lets you pick up one it runs itself).</summary>
     internal static bool CanGrabCopy(Mandragora m) =>
-        !_stopped && CopyOf(m) is { } c && !c.M.IsDead && !c.M.IsCollected;
+        !_stopped && CopyOf(m) is { } c && c.Dead && !c.M.IsCollected;
 
     /// <summary>Grabbed one someone else runs: take it over (as a hit would), and catch it as soon as it's ours.</summary>
     internal static bool GrabCopy(Mandragora m, GameObject by)
@@ -667,7 +697,7 @@ internal static class Creatures
             if (c.Exists) { var t = c.Body.transform; p = c.Copy ? c.Target : t.position; yaw = c.Copy ? c.TargetYaw : t.eulerAngles.y; }
             else if (c.Owner != 0 && c.Owner != Me) { p = c.Target; yaw = c.TargetYaw; }
             else { p = Saved(c); yaw = c.Kind == CreatureKind.Mandragora ? ((Quaternion)MSpawn(c.Id).State.Rotation).eulerAngles.y : 0; }
-            var e = new CreatureEntry { Id = c.Id, Kind = c.Kind, Owner = c.Owner, Px = p.x, Py = p.y, Pz = p.z, Yaw = yaw, Health = c.Exists ? HealthOf(c) : 0 };
+            var e = new CreatureEntry { Id = c.Id, Kind = c.Kind, Owner = c.Owner, Px = p.x, Py = p.y, Pz = p.z, Yaw = yaw, Health = c.Dead ? -1 : c.Exists ? HealthOf(c) : 0 }; // -1: knocked out
             if (c.Kind == CreatureKind.Mandragora) e.Area = MSpawn(c.Id)?.State?.AreaId ?? "";
             list.Add(e);
         }
@@ -722,6 +752,12 @@ internal static class Creatures
         {
             c.Owner = 0;
             if (c.Exists && (c.Copy || (c.Body.transform.position - pos).sqrMagnitude > 0.25f)) MakeReal(c, awake: false);
+        }
+        if (e.Kind == CreatureKind.Mandragora && e.Health < 0 && !c.Dead)
+        {
+            c.Dead = true;
+            MarkDeadInSave(c);
+            if (c.Exists) ShowDead(c, fall: false);
         }
         if (c.Exists) c.Hp = HealthOf(c);
     }
@@ -794,6 +830,7 @@ internal static class Creatures
             c.M.IsSleeping = false;
             if (c.M.Animator != null) c.M.Animator.SetBool(MandragoraAnimId.SLEEP, false);
             if (c.M.RunSource != null) c.M.RunSource.Stop();
+            if (c.Dead) ShowDead(c, fall: false);
         }
         else
         {
@@ -814,6 +851,7 @@ internal static class Creatures
         if (c.M != null)
         {
             c.M.enabled = true;
+            if (c.Dead) { ShowDead(c, fall: false); return; } // lies there, for anyone to pick up
             if (c.M.Machine == null) return; // just spawned: it starts asleep by itself
             var s = c.M.Capture();
             s.Position = pos;
@@ -822,6 +860,7 @@ internal static class Creatures
             s.TimeInState = 0;
             s.Activity = awake ? MandragoraActivity.Running : MandragoraActivity.Sleeping;
             c.M.Restore(s);
+            FixHealth(c);
         }
         else
         {
@@ -854,12 +893,53 @@ internal static class Creatures
         else { var s = c.X.Capture(); s.Removed = true; c.X.Restore(s); }
     }
 
-    private static bool IsOver(Local c) => c.M != null ? c.M.IsDead || c.M.IsCollected : c.X._hasExploded || c.X._health <= 0;
-    private static bool IsAwake(Local c) => c.M != null ? c.M.Machine != null && !c.M.IsSleeping && !c.M.IsRestoring : c.X._isArmed;
+    private static bool IsOver(Local c) => c.M != null ? c.M.IsCollected : c.X._hasExploded || c.X._health <= 0;
+    private static bool IsAwake(Local c) => c.M != null ? c.M.Machine != null && !c.M.IsSleeping && !c.M.IsRestoring && !c.M.IsDead : c.X._isArmed;
     private static float HealthOf(Local c) => c.M != null ? (c.M.Health != null ? c.M.Health.Current : 0) : c.X._health;
     private static Animator AnimatorOf(Local c) => c.M != null ? c.M.Animator : c.X._animator;
     private static int SpeedId(Local c) => c.M != null ? MandragoraAnimId.SPEED : ExplosiveCarrot.SPEED;
     private static bool Alive(Object o) => o != null && !o.WasCollected && o;
+
+    /// <summary>
+    /// A mandragora that isn't dead has its health, as alone. Moving one here (MakeReal) goes through the game's save
+    /// path, which keeps the health it had; one brought out here for the first time can have none yet, and the game
+    /// then takes it for dead and ignores hits (alone, a hit wakes it).
+    /// </summary>
+    private static void FixHealth(Local c)
+    {
+        var m = c.M;
+        if (m == null || m.IsDead || m.IsCollected || m.Health == null) return;
+        if (!m.Health.IsDead && m.Health.Current > 0) return;
+        m.Health.ResetToMax();
+        if (_healthLogs++ == 0) Log($"Creatures: a mandragora here had no health; set to full ({m.Health.Current:0}), as alone.");
+    }
+
+    private static int _healthLogs;
+
+    /// <summary>Knocked out in another game: it falls here too (the game's death sound, pose and sparkle).</summary>
+    private static void ShowDead(Local c, bool fall)
+    {
+        var m = c.M;
+        if (m == null || !Alive(m)) return;
+        try
+        {
+            m.IsSleeping = false;
+            m.IsDead = true;
+            c.Speed = 0;
+            if (m.RunSource != null && m.RunSource.isPlaying) m.RunSource.Stop();
+            if (m.Animator != null) { m.Animator.SetBool(MandragoraAnimId.SLEEP, false); m.Animator.SetBool(MandragoraAnimId.IS_DEAD, true); m.Animator.SetFloat(MandragoraAnimId.SPEED, 0f); }
+            if (m.LootVfx != null && !m.LootVfx.isPlaying) m.LootVfx.Play();
+            if (fall && m.DeathSource != null) m.DeathSource.Play();
+        }
+        catch (Exception e) { Log($"Creatures: couldn't show a knocked-out mandragora: {e.Message}"); }
+    }
+
+    /// <summary>In the game's list as knocked out, so it comes out that way here later.</summary>
+    private static void MarkDeadInSave(Local c)
+    {
+        var s = MSpawn(c.Id)?.State;
+        if (s != null) s.Activity = MandragoraActivity.Dead;
+    }
 
     private static void Track(Local c)
     {
